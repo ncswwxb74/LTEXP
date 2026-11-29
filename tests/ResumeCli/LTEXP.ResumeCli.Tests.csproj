@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../archive/Cli/Arguments.cs;../../archive/Cli/BackupJob.cs;../../archive/Cli/Media.cs;../../archive/Cli/SafePaths.cs;../../archive/Cli/DirectoryRestore.cs;../../archive/Cli/PhysicalBackup*.cs" Link="Cli/%(Filename)%(Extension)" />
+    <ProjectReference Include="../../archive/Sources/LTEXP.Archive.Sources.csproj" />
+    <ProjectReference Include="../../archive/Restore/LTEXP.Restore.csproj" />
+    <ProjectReference Include="../../archive/TapeWriting/LTEXP.Archive.TapeWriting.csproj" />
+  </ItemGroup>
+</Project>

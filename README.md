@@ -1,130 +1,34 @@
-<h1 align="center"><img src="src/Assets/icon.png" alt="" width="24" /> LTOG</h1>
+# LTEXP
 
-<p align="center">
-  <a href="https://github.com/rlaphoenix/LTOG/blob/main/LICENSE">
-    <img src="https://img.shields.io/:license-GPL%203.0-blue.svg?style=for-the-badge" alt="License">
-  </a>
-  <img src="https://img.shields.io/badge/platform-Windows%207%2B-informational?style=for-the-badge" alt="Platform">
-  <a href="https://github.com/microsoft/microsoft-ui-xaml">
-    <img src="https://img.shields.io/badge/WinUI-3-blue?style=for-the-badge" alt="WinUI 3">
-  </a>
-  <a href="https://github.com/rlaphoenix/WinLtfs">
-    <img src="https://img.shields.io/badge/WinLtfs-1.2.0-informational?style=for-the-badge" alt="WinLtfs 1.2.0">
-  </a>
-</p>
+LTEXP 是从 [LTOG](https://github.com/rlaphoenix/LTOG) 派生的 Windows 磁带归档与恢复应用。桌面程序通过无挂载辅助进程访问 LTFS，使用独立的安装标识、数据目录和文件格式版本。开发范围与真机验收项见 [PLAN.md](PLAN.md)。
 
-![Screenshot](screenshot.png)
+## 构建
 
-LTOG is a modern LTO tape manager for Windows that lets you use tape like any other drive. Format a
-cartridge with [LTFS 2.4](https://www.lto.org/ltfs/), mount it as a drive letter, and drag, drop, and
-browse files in File Explorer without proprietary backup software. Tapes follow the open LTFS standard,
-so they stay readable on any LTFS-compatible system. Tape mounting is powered by
-[WinLtfs](https://github.com/rlaphoenix/WinLtfs).
+在 Windows x64 上使用 .NET 8 SDK 和 PowerShell。
 
-## ⚠️ Data Loss Warning
+~~~powershell
+.\build.ps1 -Test
+~~~
 
-Every measure has been taken to prevent data loss but it can still occur in rare cases.
+构建产物放在 artifacts 下的新目录。运行 LTEXP.exe 打开桌面应用，运行 LTEXP.Archive.exe --help 查看命令。使用 -Installer 可通过 Inno Setup 6 生成独立安装包。磁带读取引擎从固定版本的 WinLtfs 源码构建，构建入口在 [native/headless](native/headless)。将读取引擎输出目录传给 -NativeDirectory，构建脚本会将它放入发行目录的 headless 子目录。
 
-Why? Tape drives have an internal memory buffer that stores written data before flushing it to the
-tape. When Moving files from, say an SSD, to the virtual LTO drive, it gets written to this internal
-memory buffer that we cannot control. Once moved to the memory buffer, Windows marks the original file
-moved and ready for deletion. If the tape drive, cartridge, cabling, or host adapter has an unexpected
-or intermittent failure before actually flushing to the cartridge, Windows may delete the file anyway.
+## 试用目录卷
 
-Copying instead of moving files or folders prevents this issue as you will retain the original file on
-your computer. You should only delete the copied over files or folders once you actually unmount the
-tape drive, not when the file transfer finishes.
+以下例子用一个空目录模拟一盘磁带。源目录、本地历史库、卷目录和恢复目标使用各自独立的位置。先预览，再写入。运行成功后，程序输出本批次 manifest.json 的路径。
 
-## Features
+~~~powershell
+.\LTEXP.Archive.exe plan --source D:\Photos --history C:\LTEXP-History --mode full --layout tar --strict
+.\LTEXP.Archive.exe backup --source D:\Photos --history C:\LTEXP-History --mode full --layout tar --volume-dir E:\VolumeA --strict
+~~~
 
-- 🖥️ Native WinUI 3 GUI
-- 📼 LTO-5+ Support
-- 🗂️ LTFS 2.4.0 Support
-- 💽 Virtual Drive Mounting
-- 💾 Automatic Index Backup
-- 🔒 Honors Write-Protection and Read-Only
-- 🛡️ WHQL-signed Drivers
-- ❤️ Forever FLOSS (GPLv3)
+完整、增量和差异模式可搭配 tar 或 loose 布局。多次提供 --volume-dir 可选择多个卷。清单记录各版本实际所在的卷。使用 restore 的 --select 可挑选目录或单个文件。将完成卷带到新机器后，使用 import 重建本地历史记录。SHA-256 内容比对与磁带索引提交分别记录。备份保留源文件。
 
-## Requirements
+## 组件与来源
 
-- Windows 10/11, or Windows Server 2019 or newer (64-bit only)
-- An LTO-5 or newer cartridge with a compatible LTO Tape Drive
+- [桌面应用](desktop/README.md) 提供离线索引浏览和作业队列。
+- [备份规划](archive/Planning/README.md) 定义基准选择、版本、卷依赖和提交凭据。
+- [归档写入](archive/Writing/README.md) 实现流式 PAX TAR、散文件及断点核对。
+- [带序恢复](archive/Restore/README.md) 解析卷标签与分段，规划 64 位范围读取并校验结果。
+- [源文件扫描](archive/Sources/README.md) 处理 NTFS 时间、备用流、硬链接和重解析点。
 
-See [Supported Tape Drives](https://github.com/rlaphoenix/WinLtfs#supported-tape-drives)
-for a list of tape drives that are known to be compatible.
-
-## Building
-
-First clone and enter the repository:
-
-```shell
-git clone https://github.com/rlaphoenix/LTOG
-cd LTOG
-```
-
-Then build the LTFS+WinFsp engine, the GUI, and the Installer with `.\build`.
-Instructions below show how to individually build each part of the project.
-
-### 1. WinLtfs (LTFS + WinFsp)
-
-LTOG uses the executables and tape backends from a pinned
-[WinLtfs](https://github.com/rlaphoenix/WinLtfs) release. The full build requires
-Visual Studio or Build Tools with **Desktop development with C++** and a Windows SDK
-to build the patched WinFsp user-mode DLL.
-
-**Settings → Mounting** has two independent options that default to on and apply
-whenever a tape is mounted:
-
-- **Mark tape files as offline** reports Windows' `Offline` attribute from file
-  creation onward so Explorer can avoid reading files to generate thumbnails.
-- **Block file and folder deletion on tape** rejects filesystem deletion requests.
-  Renaming and moving within the tape volume remain available. Moving files to a
-  different volume requires removing the source, which this option blocks.
-
-For a custom WinLtfs build or `DistPath` override, build the patched DLL into the
-engine directory if using either option.
-
-```powershell
-.\native\build-winfsp.ps1 -Destination .\dist\winltfs\winfsp-x64.dll
-```
-
-### 2. GUI
-
-Install the .NET 8 SDK:
-
-```shell
-winget install -e Microsoft.DotNet.SDK.8
-```
-
-In PowerShell:
-
-```powershell
-cd src  # enter the source folder
-dotnet build LTOG.csproj -c Release -p:Platform=x64  # build (self-contained)
-robocopy "bin\x64\Release\net8.0-windows10.0.19041.0\win-x64" "..\dist" /E  # self-contained output -> ..\dist
-```
-
-### 3. Installer
-
-With `dist/` fully populated (LTFS engine + GUI), build the Windows installer:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File installer\build-installer.ps1
-```
-
-It fetches what it needs and writes `setup.exe` to `installer\Output\`.
-
-## Licensing
-
-LTOG as a whole is distributed under the **GNU General Public License v3.0**
-(see [LICENSE](LICENSE)).
-
-A full per-component inventory — every redistributed binary, its license,
-copyright, and corresponding source — is in
-[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), with the license texts in
-[`licenses/`](licenses/). The installer ships these alongside the binaries.
-
----
-
-© rlaphoenix 2026
+保留的 src 目录为原 LTOG 源代码。LTEXP 的构建入口使用 desktop 和 archive。版权和第三方组件见 [LICENSE](LICENSE) 及 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

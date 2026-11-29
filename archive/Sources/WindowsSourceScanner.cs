@@ -15,12 +15,14 @@ namespace LTEXP.Archive.Sources;
 public sealed class WindowsSourceScanner
 {
     public SourceScanResult Scan(string rootPath, SourceScanMode mode = SourceScanMode.Quick,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, IReadOnlyList<string>? selection = null)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows source scanner requires Windows.");
         if (mode is not (SourceScanMode.Quick or SourceScanMode.Strict)) throw new ArgumentOutOfRangeException(nameof(mode));
         var paths = SourcePaths.ParseRoot(rootPath);
         cancellationToken.ThrowIfCancellationRequested();
+        var scope = ScanSelection.Create(selection, cancellationToken);
+        var ancestors = new HashSet<string>(StringComparer.Ordinal);
         using var chain = OpenPath(paths, "", cancellationToken);
         var root = ReadPlainDirectory(chain.Entry, "The source root must be an ordinary directory.");
         var entries = new List<SourceEntry>();
@@ -28,7 +30,7 @@ public sealed class WindowsSourceScanner
         var pending = new Stack<DirectoryVisit>();
         try
         {
-            Visit(chain.Entry, chain.Parent, chain.Leaf, "", root, ignoreCase: true, ownsHandle: false);
+            Visit(chain.Entry, chain.Parent, chain.Leaf, "", root, scope.Root, ignoreCase: true, ownsHandle: false);
             while (pending.TryPeek(out var directory))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -39,7 +41,7 @@ public sealed class WindowsSourceScanner
                     {
                         try
                         {
-                            if (!SameObservation(directory.Original, Native.ReadMetadata(directory.Handle)))
+                            if (!SameObservation(directory.Original, Native.ReadMetadata(directory.Handle), directory.IsSelectionAncestor))
                                 throw Changed(directory.Path, "Directory changed while it was being scanned.");
                         }
                         catch (IOException error) { AddIssue(directory.Path, error); }
@@ -58,7 +60,14 @@ public sealed class WindowsSourceScanner
                 try
                 {
                     child = Native.OpenChild(directory.Handle, name);
-                    if (Visit(child, directory.Handle, name, relative, Native.ReadMetadata(child),
+                    var branch = directory.Branch is null ? null : directory.Branch.Children[name];
+                    if (branch is not null && !StringComparer.Ordinal.Equals(Native.ReadNormalizedLeaf(child), name))
+                    {
+                        issues.Add(new(relative, SourceIssueKind.SelectionUnavailable,
+                            "The path does not use the source entry's exact name."));
+                        continue;
+                    }
+                    if (Visit(child, directory.Handle, name, relative, Native.ReadMetadata(child), branch,
                             ignoreCase: false, ownsHandle: true)) child = null;
                 }
                 catch (IOException error) { AddIssue(relative, error); }
@@ -69,15 +78,16 @@ public sealed class WindowsSourceScanner
         {
             while (pending.TryPop(out var directory)) directory.Dispose();
         }
-        return new(paths.RootPath, mode, entries.ToArray(), issues.ToArray());
+        return new(paths.RootPath, mode, entries.ToArray(), issues.ToArray(), scope.Paths, ancestors);
 
         bool Visit(SafeFileHandle handle, SafeFileHandle? parent, string leaf, string relative,
-            Native.Metadata original, bool ignoreCase, bool ownsHandle)
+            Native.Metadata original, ScanSelection.Branch? branch, bool ignoreCase, bool ownsHandle)
         {
+            bool ancestor = branch is { Entire: false };
             SourceEntry entry;
             try
             {
-                entry = Observe(handle, original, relative);
+                entry = Observe(handle, original, relative, ignoreDirectoryChurn: ancestor);
                 if (mode == SourceScanMode.Strict && !entry.IsSkipped)
                 {
                     var hashes = new SourceDataStream[entry.Streams.Count];
@@ -85,10 +95,10 @@ public sealed class WindowsSourceScanner
                     {
                         var stream = entry.Streams[index];
                         hashes[index] = stream with { Sha256 = Transfer(handle, parent, leaf, entry, stream,
-                            null, ignoreCase, cancellationToken) };
+                            null, ignoreCase, cancellationToken, ignoreDirectoryChurn: ancestor) };
                     }
                     entry = entry with { Streams = Array.AsReadOnly(hashes) };
-                    EnsureMatch(entry, Observe(handle, Native.ReadMetadata(handle), relative));
+                    EnsureMatch(entry, Observe(handle, Native.ReadMetadata(handle), relative, ancestor), ignoreDirectoryChurn: ancestor);
                 }
             }
             catch (IOException error)
@@ -100,6 +110,18 @@ public sealed class WindowsSourceScanner
             if (entry.IsSkipped)
                 issues.Add(new(relative, SourceIssueKind.HardLinkSkipped,
                     $"Skipped source entry with {entry.LinkCount} hard links."));
+            if (ancestor)
+            {
+                if (entry.Kind != SourceEntryKind.Directory)
+                {
+                    issues.Add(new(relative, SourceIssueKind.SelectionUnavailable,
+                        "A selected descendant requires an ordinary directory at this path."));
+                    return false;
+                }
+                ancestors.Add(relative);
+                pending.Push(new(handle, relative, original, branch!.Children.Keys.ToArray(), branch, ownsHandle));
+                return true;
+            }
             if (entry.Kind != SourceEntryKind.Directory) return false;
             try
             {
@@ -107,7 +129,7 @@ public sealed class WindowsSourceScanner
                     : Native.OpenChild(parent, leaf, ignoreCase, listDirectory: true);
                 var listingMetadata = ReadPlainDirectory(listing, "The directory became a reparse point.");
                 if (!SameObservation(original, listingMetadata)) throw Changed(relative, "Directory changed before enumeration.");
-                pending.Push(new(handle, relative, original, Native.ReadChildren(listing, cancellationToken), ownsHandle));
+                pending.Push(new(handle, relative, original, Native.ReadChildren(listing, cancellationToken), null, ownsHandle));
                 return true;
             }
             catch (IOException error)
@@ -131,7 +153,7 @@ public sealed class WindowsSourceScanner
         if (!destination.CanWrite) throw new ArgumentException("Destination must be writable.", nameof(destination));
         using var chain = OpenExpected(scan, entry, cancellationToken);
         return Transfer(chain.Entry, chain.Parent, chain.Leaf, entry, stream, destination,
-            entry.RelativePath.Length == 0, cancellationToken);
+            entry.RelativePath.Length == 0, cancellationToken, ignoreDirectoryChurn: scan.IsSelectionAncestor(entry.RelativePath));
     }
 
     public ValueTask<Stream> OpenStream(SourceScanResult scan, SourceEntry entry, SourceDataStream stream,
@@ -143,7 +165,7 @@ public sealed class WindowsSourceScanner
         try
         {
             return new(OpenVerified(chain.Entry, chain.Parent, chain.Leaf, entry, stream,
-                entry.RelativePath.Length == 0, cancellationToken, chain));
+                entry.RelativePath.Length == 0, cancellationToken, chain, scan.IsSelectionAncestor(entry.RelativePath)));
         }
         catch { chain.Dispose(); throw; }
     }
@@ -160,7 +182,7 @@ public sealed class WindowsSourceScanner
         using var chain = OpenExpected(scan, entry, cancellationToken);
         if (scan.Mode != SourceScanMode.Strict || entry.IsSkipped) return;
         foreach (var stream in entry.Streams)
-            Transfer(chain.Entry, chain.Parent, chain.Leaf, entry, stream, null, entry.RelativePath.Length == 0, cancellationToken);
+            Transfer(chain.Entry, chain.Parent, chain.Leaf, entry, stream, null, entry.RelativePath.Length == 0, cancellationToken, ignoreDirectoryChurn: scan.IsSelectionAncestor(entry.RelativePath));
     }
 
     public void ValidateSnapshot(SourceScanResult scan, CancellationToken cancellationToken = default)
@@ -168,7 +190,7 @@ public sealed class WindowsSourceScanner
         ArgumentNullException.ThrowIfNull(scan);
         var baselineIssue = scan.Issues.FirstOrDefault(issue => issue.Kind != SourceIssueKind.HardLinkSkipped);
         if (baselineIssue is not null) throw Changed(baselineIssue.RelativePath, baselineIssue.Message);
-        var current = SourceOperation("", () => Scan(scan.RootPath, scan.Mode, cancellationToken));
+        var current = SourceOperation("", () => Scan(scan.RootPath, scan.Mode, cancellationToken, scan.Selection));
         var newIssue = current.Issues.FirstOrDefault(issue => issue.Kind != SourceIssueKind.HardLinkSkipped);
         if (newIssue is not null) throw Changed(newIssue.RelativePath, newIssue.Message);
         var expectedByPath = scan.Entries.ToDictionary(entry => entry.RelativePath, StringComparer.Ordinal);
@@ -181,7 +203,8 @@ public sealed class WindowsSourceScanner
         foreach (var entry in current.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            EnsureMatch(expectedByPath[entry.RelativePath], entry, compareHashes: scan.Mode == SourceScanMode.Strict);
+            EnsureMatch(expectedByPath[entry.RelativePath], entry, compareHashes: scan.Mode == SourceScanMode.Strict,
+                ignoreDirectoryChurn: scan.IsSelectionAncestor(entry.RelativePath));
         }
     }
 
@@ -200,27 +223,30 @@ public sealed class WindowsSourceScanner
             var chain = OpenPath(SourcePaths.ParseRoot(scan.RootPath), entry.RelativePath, token, scan);
             try
             {
-                EnsureMatch(entry, Observe(chain.Entry, Native.ReadMetadata(chain.Entry), entry.RelativePath));
+                bool ancestor = scan.IsSelectionAncestor(entry.RelativePath);
+                EnsureMatch(entry, Observe(chain.Entry, Native.ReadMetadata(chain.Entry), entry.RelativePath, ancestor),
+                    ignoreDirectoryChurn: ancestor);
                 return chain;
             }
             catch { chain.Dispose(); throw; }
         });
     }
 
-    private static SourceEntry Observe(SafeFileHandle handle, Native.Metadata before, string relativePath)
+    private static SourceEntry Observe(SafeFileHandle handle, Native.Metadata before, string relativePath, bool ignoreDirectoryChurn = false)
     {
         var kind = before.IsReparse ? SourceEntryKind.ReparsePoint : before.IsDirectory ? SourceEntryKind.Directory : SourceEntryKind.File;
         var reparse = before.IsReparse ? Native.ReadReparsePoint(handle) : null;
         var streams = before.IsReparse ? Array.Empty<SourceDataStream>() : Native.ReadStreams(handle, before);
-        if (!SameObservation(before, Native.ReadMetadata(handle))) throw Changed(relativePath, "Source metadata changed during observation.");
+        if (!SameObservation(before, Native.ReadMetadata(handle), ignoreDirectoryChurn)) throw Changed(relativePath, "Source metadata changed during observation.");
         return new(relativePath, kind, before.Attributes, before.Times, before.Identity, before.LinkCount,
             Array.AsReadOnly(streams), reparse);
     }
 
     private static string Transfer(SafeFileHandle baseHandle, SafeFileHandle? parent, string leaf, SourceEntry entry,
-        SourceDataStream stream, Stream? destination, bool ignoreCase, CancellationToken cancellationToken)
+        SourceDataStream stream, Stream? destination, bool ignoreCase, CancellationToken cancellationToken, bool ignoreDirectoryChurn = false)
     {
-        using var source = OpenVerified(baseHandle, parent, leaf, entry, stream, ignoreCase, cancellationToken);
+        using var source = OpenVerified(baseHandle, parent, leaf, entry, stream, ignoreCase, cancellationToken,
+            ignoreDirectoryChurn: ignoreDirectoryChurn);
         byte[] buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         try
         {
@@ -232,13 +258,14 @@ public sealed class WindowsSourceScanner
     }
 
     private static VerifiedStream OpenVerified(SafeFileHandle baseHandle, SafeFileHandle? parent, string leaf,
-        SourceEntry entry, SourceDataStream stream, bool ignoreCase, CancellationToken token, IDisposable? owner = null)
+        SourceEntry entry, SourceDataStream stream, bool ignoreCase, CancellationToken token, IDisposable? owner = null,
+        bool ignoreDirectoryChurn = false)
     {
         string path = entry.RelativePath;
         token.ThrowIfCancellationRequested();
         var before = SourceOperation(path, () => Native.ReadMetadata(baseHandle));
         if (before.IsReparse || before.Identity != entry.Identity || before.Attributes != entry.Attributes ||
-            before.LinkCount != entry.LinkCount || !SameTimes(before.Times, entry.Times))
+            before.LinkCount != entry.LinkCount || !SameTimes(before.Times, entry.Times, ignoreDirectoryChurn))
             throw Changed(path, "Source changed before the stream was opened.");
 
         string suffix = stream.Name.Length == 0 ? "" : ":" + stream.Name + ":$DATA";
@@ -253,8 +280,9 @@ public sealed class WindowsSourceScanner
             var verified = new VerifiedStream(source, entry.RelativePath, stream, token, owner, () =>
             {
                 var finalStream = SourceOperation(path, () => Native.ReadMetadata(payload));
-                if (!SameObservation(opened, finalStream)) throw Changed(path, "Source stream changed during transfer.");
-                EnsureMatch(entry, SourceOperation(path, () => Observe(baseHandle, Native.ReadMetadata(baseHandle), path)));
+                if (!SameObservation(opened, finalStream, ignoreDirectoryChurn)) throw Changed(path, "Source stream changed during transfer.");
+                EnsureMatch(entry, SourceOperation(path, () => Observe(baseHandle, Native.ReadMetadata(baseHandle), path, ignoreDirectoryChurn)),
+                    ignoreDirectoryChurn: ignoreDirectoryChurn);
             });
             try
             {
@@ -374,16 +402,18 @@ public sealed class WindowsSourceScanner
             base.Dispose(disposing);
         }
     }
-    private static bool SameTimes(SourceTimes a, SourceTimes b) => a.CreationFileTime == b.CreationFileTime &&
-        a.LastWriteFileTime == b.LastWriteFileTime && a.ChangeFileTime == b.ChangeFileTime;
+    private static bool SameTimes(SourceTimes a, SourceTimes b, bool ignoreDirectoryChurn) =>
+        a.CreationFileTime == b.CreationFileTime &&
+        (ignoreDirectoryChurn || (a.LastWriteFileTime == b.LastWriteFileTime && a.ChangeFileTime == b.ChangeFileTime));
 
-    private static bool SameObservation(Native.Metadata a, Native.Metadata b) => a.Identity == b.Identity &&
-        a.Attributes == b.Attributes && a.LinkCount == b.LinkCount && a.Length == b.Length && SameTimes(a.Times, b.Times);
+    private static bool SameObservation(Native.Metadata a, Native.Metadata b, bool ignoreDirectoryChurn = false) =>
+        a.Identity == b.Identity && a.Attributes == b.Attributes && a.LinkCount == b.LinkCount && a.Length == b.Length &&
+        SameTimes(a.Times, b.Times, ignoreDirectoryChurn);
 
-    private static void EnsureMatch(SourceEntry expected, SourceEntry actual, bool compareHashes = false)
+    private static void EnsureMatch(SourceEntry expected, SourceEntry actual, bool compareHashes = false, bool ignoreDirectoryChurn = false)
     {
         if (expected.Kind != actual.Kind || expected.Attributes != actual.Attributes || expected.Identity != actual.Identity ||
-            expected.LinkCount != actual.LinkCount || !SameTimes(expected.Times, actual.Times) || expected.ReparsePoint != actual.ReparsePoint ||
+            expected.LinkCount != actual.LinkCount || !SameTimes(expected.Times, actual.Times, ignoreDirectoryChurn) || expected.ReparsePoint != actual.ReparsePoint ||
             expected.Streams.Count != actual.Streams.Count)
             throw Changed(expected.RelativePath, "Source identity, metadata or stream inventory changed after scanning.");
         for (int index = 0; index < expected.Streams.Count; index++)
@@ -425,6 +455,9 @@ public sealed class WindowsSourceScanner
                 string component = components[index];
                 if (!SourcePaths.IsSafeComponent(component)) throw new IOException("Unsafe relative source path.");
                 chain.Add(Native.OpenChild(chain.Entry, component), component);
+                if (scan?.IsSelectionAncestor(prefix) == true &&
+                    !StringComparer.Ordinal.Equals(Native.ReadNormalizedLeaf(chain.Entry), component))
+                    throw Changed(relative, "A selected source path now resolves under a different name.");
                 prefix = index == 0 ? component : prefix + "/" + component;
                 if (index < components.Length - 1) VerifyDirectoryIdentity(prefix);
             }
@@ -471,16 +504,20 @@ public sealed class WindowsSourceScanner
     }
 
     private sealed class DirectoryVisit(SafeFileHandle handle, string path, Native.Metadata original,
-        List<string> children, bool ownsHandle) : IDisposable
+        IReadOnlyList<string> children, ScanSelection.Branch? branch, bool ownsHandle) : IDisposable
     {
         internal SafeFileHandle Handle => handle;
         internal string Path => path;
         internal Native.Metadata Original => original;
-        internal List<string> Children => children;
+        internal IReadOnlyList<string> Children => children;
+        internal ScanSelection.Branch? Branch => branch;
+        internal bool IsSelectionAncestor => branch is not null;
         internal int Next { get; set; }
         public void Dispose() { if (ownsHandle) handle.Dispose(); }
     }
 }
+
+
 
 
 

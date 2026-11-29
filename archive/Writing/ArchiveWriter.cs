@@ -8,6 +8,8 @@ namespace LTEXP.Archive.Writing;
 
 public static class ArchiveWriter
 {
+    public static string PlanBindingPath(Guid batchId) => $"/LTEXP/{batchId:N}/write-plan.json";
+
     private const int BufferSize = 128 * 1024;
 
     /// <summary>
@@ -18,23 +20,23 @@ public static class ArchiveWriter
     public static async Task<ArchiveWriteResult> WriteAsync(BackupPlan plan, BackupHistory history,
         IReadOnlyList<IArchiveVolume> volumes, OpenArchiveSource openSource,
         Func<CancellationToken, ValueTask<IEnumerable<SourceEntry>>> observeSource,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, ArchiveWriteOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(volumes);
         ArgumentNullException.ThrowIfNull(openSource);
         ArgumentNullException.ThrowIfNull(observeSource);
-        return await new Run(plan, history, volumes.ToArray(), openSource, observeSource, cancellationToken).ExecuteAsync();
+        return await new Run(plan, history, volumes.ToArray(), openSource, observeSource, cancellationToken, options ?? new()).ExecuteAsync();
     }
 
     private sealed class Run(BackupPlan plan, BackupHistory history, IArchiveVolume[] volumes,
         OpenArchiveSource openSource, Func<CancellationToken, ValueTask<IEnumerable<SourceEntry>>> observeSource,
-        CancellationToken ct)
+        CancellationToken ct, ArchiveWriteOptions options)
     {
         private readonly Dictionary<string, SourceEntry> sources = plan.Source.ToDictionary(x => x.Path, StringComparer.Ordinal);
         private string Root => $"/LTEXP/{plan.BatchId:N}";
-        private string PlanPath => $"{Root}/write-plan.json";
+        private string PlanPath => PlanBindingPath(plan.BatchId);
         private string ReceiptPath => ManifestCodec.VolumePath(plan.BatchId);
         private string ManifestPath => ManifestCodec.BackupPath(plan.BatchId);
         private string MarkerPath => ManifestCodec.CompletionPath(plan.BatchId);
@@ -48,6 +50,8 @@ public static class ArchiveWriter
             if (volumes.Length == 0 || volumes.Any(v => v is null || v.VolumeId == Guid.Empty) ||
                 volumes.Select(v => v.VolumeId).Distinct().Count() != volumes.Length)
                 throw new ArgumentException("Supply one or more distinct, identified volumes.", nameof(volumes));
+            if (options.FirstWritableVolumeIndex < 0 || options.FirstWritableVolumeIndex >= volumes.Length)
+                throw new ArgumentOutOfRangeException(nameof(options));
             if (plan.RequiredFull) throw new InvalidOperationException("A successful full backup is required first.");
             ValidateLoosePaths();
             fingerprint = Fingerprint(plan);
@@ -65,6 +69,7 @@ public static class ArchiveWriter
                 active = i;
             }
 
+            active = Math.Max(active, options.FirstWritableVolumeIndex);
             while (session.NextUnit is { } unit)
             {
                 ct.ThrowIfCancellationRequested();
@@ -108,7 +113,8 @@ public static class ArchiveWriter
             await PublishImmutableAsync(final, ManifestPath, manifestBytes, $"{Root}/pending/manifest");
             await PublishImmutableAsync(final, MarkerPath, markerBytes, $"{Root}/pending/complete");
             var index = await ReadCompletionIndexAsync(final, manifestBytes, markerBytes);
-            return new(session.ConfirmCompletion(index), AlreadyCompleted: false);
+            return new(session.ConfirmCompletion(index), AlreadyCompleted: false,
+                new(manifestBytes, markerBytes, ManifestCodec.Encode(receipts[final.VolumeId]), index));
         }
 
         private async Task<int?> ReconcileAsync()
@@ -141,6 +147,7 @@ public static class ArchiveWriter
                 var index = await ReadVolumeIndexAsync(volume, receipt, receiptBytes);
                 indexes.Add(volume.VolumeId, index);
                 receipts.Add(volume.VolumeId, receipt);
+                options.ObserveCheckpoint?.Invoke(new(binding, receiptBytes, index));
                 if (markerLength is not null) completed = i;
             }
             if (completed is not null && nextUnit != plan.Units.Length)
@@ -165,7 +172,8 @@ public static class ArchiveWriter
             var completionIndex = await ReadCompletionIndexAsync(volume, manifestBytes, markerBytes);
             var backup = CompletedBackup.OpenFromIndex(manifestBytes, markerBytes, completionIndex);
             history.Import(backup);
-            return new(backup, AlreadyCompleted: true);
+            return new(backup, AlreadyCompleted: true,
+                new(manifestBytes, markerBytes, ManifestCodec.Encode(receipts[volume.VolumeId]), completionIndex));
         }
 
         private BackupManifest RebuildManifest(Guid finalVolume)
@@ -188,6 +196,8 @@ public static class ArchiveWriter
             session.ConfirmVolume(volume.VolumeId, index);
             receipts[volume.VolumeId] = receipt;
             indexes[volume.VolumeId] = index;
+            if (options.ObserveCheckpoint is { } observe)
+                observe(new(await ReadRequiredAsync(volume, PlanPath), bytes, index));
         }
 
         private async Task<IndexReceipt> ReadVolumeIndexAsync(IArchiveVolume volume, VolumeManifest receipt, byte[] receiptBytes)

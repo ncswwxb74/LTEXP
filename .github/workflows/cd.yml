@@ -1,69 +1,40 @@
-name: cd
-
+name: Package LTEXP preview
 on:
-  push:
-    tags:
-      - "v*"
-
-permissions:
-  contents: write
-
+  workflow_dispatch:
 jobs:
-  build-release:
-    name: Build and publish installer
+  package:
     runs-on: windows-latest
-
+    permissions:
+      contents: read
     steps:
-      - name: Validate version
-        shell: pwsh
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: |
-          $tag = $env:RELEASE_TAG
-          $version = $tag -replace '^v', ''
-          if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
-            throw "Tag must look like v1.0.0 or v1.0.0.0. Got '$tag'."
-          }
-          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
-          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
-
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up .NET
-        uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
+      - name: Set up native compiler
+        id: msys
+        uses: msys2/setup-msys2@v2
         with:
-          path: ~\.nuget\packages
-          key: nuget-${{ hashFiles('src/LTOG.csproj') }}
-          restore-keys: nuget-
-
-      - name: Build installer
-        shell: pwsh
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Version $env:RELEASE_VERSION
-
-      - name: Locate installer
-        id: installer
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem .\installer\Output -Filter "LTOG-$env:RELEASE_VERSION-setup.exe" |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
-          if (-not $installer) {
-            throw "Installer not found in installer\Output."
-          }
-          "path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
-
-      - name: Create GitHub Release
+          msystem: MINGW64
+          update: true
+          install: autoconf automake libtool make mingw-w64-x86_64-gcc mingw-w64-x86_64-libxml2 mingw-w64-x86_64-icu mingw-w64-x86_64-pkgconf
+      - name: Build isolated reader and writer runtimes
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          MSYS_DIR: ${{ steps.msys.outputs.msys2-location }}
         run: |
-          gh release create $env:RELEASE_TAG "${{ steps.installer.outputs.path }}" `
-            --target "${{ github.sha }}" `
-            --title "$env:RELEASE_TAG" `
-            --latest
+          ./native/headless/build.ps1 -MsysRoot $env:MSYS_DIR
+          ./native/headless/regression.ps1
+          ./native/writer/build.ps1 -MsysRoot $env:MSYS_DIR
+          ./native/writer/build.ps1 -MsysRoot $env:MSYS_DIR -WithFileDriver
+          dotnet run -c Release --project archive/TapeWriting/Tests/LTEXP.Archive.TapeWriting.Tests.csproj -- (Resolve-Path native/writer/out-test/ltexp-write.exe).Path (Resolve-Path native/headless/out/ltexp-headless.exe).Path
+          if ($LASTEXITCODE -ne 0) { throw 'Cross-engine filedebug acceptance failed.' }
+      - name: Build preview installer
+        shell: pwsh
+        run: ./build.ps1 -Test -Installer -NativeDirectory ./native/headless/out -WriterDirectory ./native/writer/out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LTEXP-preview-installer
+          path: installer/Output/LTEXP-*-setup.exe
+          if-no-files-found: error
+

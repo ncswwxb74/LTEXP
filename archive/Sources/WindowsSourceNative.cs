@@ -81,6 +81,25 @@ internal static class WindowsSourceNative
             (FileAttributes)basic.FileAttributes, standard.NumberOfLinks, standard.EndOfFile);
     }
 
+    internal static string ReadNormalizedLeaf(SafeFileHandle handle)
+    {
+        const int normalizedNameInfo = 24;
+        for (int size = 1024; ; size *= 2)
+        {
+            var buffer = new byte[size];
+            if (!QueryBuffer(handle, normalizedNameInfo, buffer, (uint)size))
+            {
+                int error = Marshal.GetLastWin32Error();
+                if ((error is MoreData or InsufficientBuffer) && size < 128 * 1024) continue;
+                throw Error("Read the selected source name", error);
+            }
+            int length = BitConverter.ToInt32(buffer);
+            if (length <= 0 || (length & 1) != 0 || length > size - 4)
+                throw new IOException("Invalid native source name length.");
+            var path = ReadUtf16(buffer, 4, length);
+            return path[(path.LastIndexOf('\\') + 1)..];
+        }
+    }
     internal static List<string> ReadChildren(SafeFileHandle handle, CancellationToken cancellationToken)
     {
         const int nameOffset = 104, nameLengthOffset = 60;
@@ -289,5 +308,6 @@ internal static class WindowsSourceNative
     private static extern bool DeviceIoControl(SafeFileHandle handle, uint code, IntPtr input, uint inputSize,
         [Out] byte[] output, uint outputSize, out uint returned, IntPtr overlapped);
 }
+
 
 

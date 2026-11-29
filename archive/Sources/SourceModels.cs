@@ -5,7 +5,7 @@ namespace LTEXP.Archive.Sources;
 
 public enum SourceScanMode { Quick, Strict }
 public enum SourceEntryKind { File, Directory, ReparsePoint }
-public enum SourceIssueKind { HardLinkSkipped, UnsafePath, Unreadable, Changed }
+public enum SourceIssueKind { HardLinkSkipped, UnsafePath, Unreadable, Changed, SelectionUnavailable }
 
 // Raw FILETIME values in 100-nanosecond ticks since 1601-01-01 UTC.
 public sealed record SourceTimes(long CreationFileTime, long LastWriteFileTime,
@@ -33,9 +33,14 @@ public sealed class SourceScanResult
 {
     private readonly Dictionary<string, SourceEntry> byPath;
 
-    internal SourceScanResult(string rootPath, SourceScanMode mode, SourceEntry[] entries, SourceIssue[] issues)
+    private readonly HashSet<string> selectionAncestors;
+
+    internal SourceScanResult(string rootPath, SourceScanMode mode, SourceEntry[] entries, SourceIssue[] issues,
+        string[]? selection, HashSet<string> selectionAncestors)
     {
         RootPath = rootPath;
+        Selection = selection is null ? null : System.Array.AsReadOnly(selection);
+        this.selectionAncestors = selectionAncestors;
         Mode = mode;
         Entries = System.Array.AsReadOnly(entries);
         Issues = System.Array.AsReadOnly(issues);
@@ -45,8 +50,11 @@ public sealed class SourceScanResult
 
     public string RootPath { get; }
     public SourceScanMode Mode { get; }
+    public IReadOnlyList<string>? Selection { get; }
     public IReadOnlyList<SourceEntry> Entries { get; }
     public IReadOnlyList<SourceIssue> Issues { get; }
+
+    internal bool IsSelectionAncestor(string path) => selectionAncestors.Contains(path);
 
     internal bool TryGetEntry(string path, out SourceEntry entry) => byPath.TryGetValue(path, out entry!);
 }
@@ -58,4 +66,5 @@ public sealed class SourceChangedException : IOException
 
     public string RelativePath { get; }
 }
+
 

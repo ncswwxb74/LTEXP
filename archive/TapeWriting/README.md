@@ -23,7 +23,9 @@ A volume supports one stream at a time. Finish disposing the stream before issui
 .\native\writer\build.ps1 -MsysRoot C:\msys64 -WithFileDriver
 & 'C:\Users\mbp\.dotnet\dotnet.exe' run -c Release `
   --project archive/TapeWriting/Tests/LTEXP.Archive.TapeWriting.Tests.csproj -- `
-  (Resolve-Path native/writer/out-test/ltexp-write.exe).Path
+  (Resolve-Path native/writer/out-test/ltexp-write.exe).Path `
+  (Resolve-Path native/headless/out/ltexp-headless.exe).Path
 ```
 
-The regression creates LTFS labels and indexes in a Windows temporary directory. It exercises the pinned libltfs using the real filedebug plugin. Simulator fault injection covers the no-space and dirty-skipped-index paths. Physical-drive acceptance is tracked separately.
+The regression creates LTFS labels and indexes in a Windows temporary directory. It exercises the pinned libltfs using the real filedebug plugin. Simulator fault injection covers the no-space and dirty-skipped-index paths. When given the reader path, it also opens the same fixture in a fresh native read-only process after the writer exits. It verifies the committed UUID and generation from the on-media index, compares loose-file bytes and a TAR member range, and checks that the reader leaves every fixture record unchanged. Physical-drive acceptance is tracked separately.
+

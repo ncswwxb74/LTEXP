@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings><AssemblyName>LTEXP.Archive</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Planning/LTEXP.Archive.Planning.csproj" />
+    <ProjectReference Include="../Sources/LTEXP.Archive.Sources.csproj" />
+    <ProjectReference Include="../TapeWriting/LTEXP.Archive.TapeWriting.csproj" />
+    <ProjectReference Include="../Writing/LTEXP.Archive.Writing.csproj" />
+    <ProjectReference Include="../Restore/LTEXP.Restore.csproj" />
+  </ItemGroup>
+</Project>

@@ -16,6 +16,7 @@ var tests = new (string Name, Func<Sandbox, Task> Run)[]
     ("hard links, including a link outside the selected root", TestHardLinks),
     ("junctions and symbolic links are recorded without traversal", TestReparsePoints),
     ("unsafe paths, long paths and source entry provenance", TestPaths),
+    ("selection prunes unrelated siblings and preserves its validation scope", TestSelection),
     ("file, stream and tree changes invalidate scans", TestChanges),
     ("verified stream detects changes before returning final bytes", TestFinalRead),
     ("cancellation, partial disposal and destination I/O failures", TestLifetime),
@@ -210,6 +211,60 @@ static Task TestPaths(Sandbox s)
     return Task.CompletedTask;
 }
 
+static async Task TestSelection(Sandbox s)
+{
+    Directory.CreateDirectory(s.At("left"));
+    Directory.CreateDirectory(s.At("right/tree"));
+    Directory.CreateDirectory(s.At("unselected"));
+    File.WriteAllText(s.At("left/Chosen.txt"), "direct file");
+    File.WriteAllText(s.At("left/ignored.txt"), "sibling");
+    File.WriteAllText(s.At("right/tree/inside.txt"), "selected directory");
+    File.WriteAllText(s.At("unselected/locked"), "do not read");
+    string unsafeName = @"\\?\" + s.At("trailing.");
+    File.WriteAllText(unsafeName, "do not discover");
+    s.Junction("redirect", s.At("left"));
+    try
+    {
+        using var locked = File.Open(s.At("unselected/locked"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var scanner = new WindowsSourceScanner();
+        string[] selection = ["right/tree", "left/Chosen.txt", "right/tree/inside.txt", "left/Chosen.txt"];
+        var scan = scanner.Scan(s.Root, SourceScanMode.Strict, selection: selection);
+        Clean(scan);
+        selection[0] = "unselected";
+        Equal("left/Chosen.txt|right/tree", string.Join('|', scan.Selection!));
+        Equal("|left|left/Chosen.txt|right|right/tree|right/tree/inside.txt", string.Join('|', scan.Entries.Select(e => e.RelativePath)));
+        var chosen = Entry(scan, "left/Chosen.txt");
+        await using (var source = await scanner.OpenStream(scan, chosen, chosen.Streams.Single()))
+        using (var reader = new StreamReader(source)) Equal("direct file", await reader.ReadToEndAsync());
+
+        File.WriteAllText(s.At("left/new-sibling"), "unrelated");
+        File.Delete(s.At("left/ignored.txt"));
+        File.WriteAllText(s.At("new-sibling"), "unrelated");
+        scanner.ValidateSnapshot(scan);
+        File.WriteAllText(s.At("right/tree/added.txt"), "selected subtree changed");
+        Equal("right/tree/added.txt", Throws<SourceChangedException>(() => scanner.ValidateSnapshot(scan)).RelativePath);
+        File.Delete(s.At("left/Chosen.txt"));
+        Equal("left/Chosen.txt", Throws<SourceChangedException>(() => scanner.ValidateSnapshot(scan)).RelativePath);
+
+        var blocked = scanner.Scan(s.Root, selection: ["redirect/Chosen.txt", "missing/file"]);
+        Require(blocked.Issues.Any(issue => issue.RelativePath == "redirect" && issue.Kind == SourceIssueKind.SelectionUnavailable),
+            Describe(blocked));
+        Require(blocked.Issues.Any(issue => issue.RelativePath == "missing"), Describe(blocked));
+        CheckNoFollow(blocked);
+        var leaf = scanner.Scan(s.Root, selection: ["redirect"]);
+        Clean(leaf);
+        Equal(SourceEntryKind.ReparsePoint, Entry(leaf, "redirect").Kind);
+        var alias = scanner.Scan(s.Root, selection: ["right/TREE"]);
+        Require(alias.Issues.Any(issue => issue.RelativePath == "right/TREE"), Describe(alias));
+        Throws<ArgumentException>(() => scanner.Scan(s.Root, selection: []));
+        Throws<ArgumentException>(() => scanner.Scan(s.Root, selection: ["left/../right"]));
+        Require(scanner.Scan(s.Root, selection: [""]).Issues.Any(issue => issue.RelativePath == "trailing."), "Empty root selection did not cover the whole root");
+    }
+    finally { File.Delete(unsafeName); }
+
+    static void CheckNoFollow(SourceScanResult scan) => Require(scan.Entries.All(entry => !entry.RelativePath.StartsWith("redirect/", StringComparison.Ordinal)),
+        "Followed a selected reparse point");
+}
 static Task TestChanges(Sandbox s)
 {
     var scanner = new WindowsSourceScanner();
@@ -419,6 +474,7 @@ static class Fixtures
     private static extern bool DeviceIoControl(SafeFileHandle file, uint code, byte[] input, uint inputLength,
         IntPtr output, uint outputLength, out uint bytes, IntPtr overlapped);
 }
+
 
 
 

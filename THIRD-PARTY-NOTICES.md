@@ -1,4 +1,8 @@
-# Third-Party Notices
+# LTEXP third-party notices
+
+LTEXP derives from LTOG. The fork retains the upstream notices below for source provenance. LTEXP packages the desktop runtime and the selected headless WinLtfs components. The native helper build includes dependency license texts alongside its binaries. The WinFsp and original installer entries below describe the historical LTOG distribution.
+
+## Historical LTOG distribution
 
 LTOG as a whole is licensed under the **GNU General Public License v3.0** (see
 [LICENSE](LICENSE)). The distributed binaries — both the `dist/` folder and the

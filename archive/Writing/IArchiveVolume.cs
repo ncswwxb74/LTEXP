@@ -67,8 +67,15 @@ public sealed class ArchiveSourceChangedException(string path, string streamName
     public string StreamName { get; } = streamName;
 }
 
-public sealed record ArchiveWriteResult(CompletedBackup Backup, bool AlreadyCompleted)
+public sealed record ArchiveWriteResult(CompletedBackup Backup, bool AlreadyCompleted, ArchiveCompletionEvidence Evidence)
 {
     public BackupManifest Manifest => Backup.Manifest;
     public CompletionMarker Completion => Backup.Marker;
 }
+
+public sealed record ArchiveCompletionEvidence(byte[] Manifest, byte[] Marker, byte[] VolumeManifest, IndexReceipt Index);
+
+public sealed record ArchiveVolumeCheckpoint(byte[] Binding, byte[] VolumeManifest, IndexReceipt Index);
+
+public sealed record ArchiveWriteOptions(int FirstWritableVolumeIndex = 0,
+    Action<ArchiveVolumeCheckpoint>? ObserveCheckpoint = null);
