@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>LTEXP.Archive.TapeWriting</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Writing/LTEXP.Archive.Writing.csproj" />
+    <Compile Remove="Tests/**/*.cs" />
+    <InternalsVisibleTo Include="LTEXP.Archive.TapeWriting.Tests" />
+  </ItemGroup>
+</Project>
