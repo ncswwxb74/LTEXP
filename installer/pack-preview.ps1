@@ -18,7 +18,8 @@ Assert-ProductionWriterRuntime $writerRuntime
 function Test-Publication([string]$Path) {
     $required = @('LTEXP.exe', 'LTEXP.dll', 'LTEXP.deps.json', 'LTEXP.runtimeconfig.json',
         'LTEXP.Archive.exe', 'LTEXP.Archive.dll', 'LTEXP.Archive.deps.json',
-        'LTEXP.Archive.runtimeconfig.json', 'coreclr.dll', 'hostfxr.dll', 'Microsoft.UI.Xaml.dll')
+        'LTEXP.Archive.runtimeconfig.json', 'coreclr.dll', 'hostfxr.dll', 'Microsoft.UI.Xaml.dll',
+        'App.xbf', 'MainWindow.xbf', 'LTEXP.pri')
     foreach ($name in $required) {
         if (!(Test-Path -LiteralPath (Join-Path $Path $name) -PathType Leaf)) { return $false }
         if ((Get-Item -LiteralPath (Join-Path $Path $name)).Length -eq 0) { return $false }

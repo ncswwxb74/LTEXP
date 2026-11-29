@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][string]$Manifest,
-    [Parameter(Mandatory)][string]$Innounp
+    [Parameter(Mandatory)][string]$Innounp,
+    [string]$GuiPublishDirectory
 )
 $ErrorActionPreference = 'Stop'
 $Installer = (Resolve-Path -LiteralPath $Installer).Path
@@ -75,6 +76,11 @@ try {
         $text = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
         if ($text -notmatch '(?i)LTEXP archive tools') { throw "Extracted CLI did not display its usage. $text" }
     } finally { $process.Dispose() }
+    if ($GuiPublishDirectory) {
+        $verifyGui = Join-Path $PSScriptRoot 'Verify-GuiLaunch.ps1'
+        & $verifyGui -AppDirectory $GuiPublishDirectory
+        & $verifyGui -AppDirectory $app
+    }
     if ((@(Get-RegistrationSnapshot) -join "`n") -cne $before) { throw 'Install registration changed during extraction.' }
     "PASS $($actualFiles.Count) extracted files matched staged SHA-256 and length."
     'PASS LTEXP identity and install directory, extracted archive CLI startup, unchanged LTEXP and LTOG registrations.'

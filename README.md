@@ -2,6 +2,10 @@
 
 LTEXP 是从 [LTOG](https://github.com/rlaphoenix/LTOG) 派生的 Windows 磁带归档与恢复应用。桌面程序通过无挂载辅助进程访问 LTFS，使用独立的安装标识、数据目录和文件格式版本。开发范围与真机验收项见 [PLAN.md](PLAN.md)。
 
+## 下载
+
+Windows x64 预览版安装包见 [LTEXP Releases](https://github.com/ncswwxb74/LTEXP/releases)。下载 Assets 中的 `LTEXP-版本号-setup.exe`，安装后从开始菜单打开 LTEXP。
+
 ## 构建
 
 在 Windows x64 上使用 .NET 8 SDK 和 PowerShell。

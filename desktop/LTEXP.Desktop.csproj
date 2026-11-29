@@ -21,4 +21,14 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />
   </ItemGroup>
+  <!-- The unpackaged WinUI build generates these resources in TargetDir but omits them from publish. -->
+  <Target Name="PublishApplicationXamlResources" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <_AppXamlResource Include="$(TargetDir)$(AssemblyName).pri;$(TargetDir)**\*.xbf" />
+      <ResolvedFileToPublish Include="@(_AppXamlResource)">
+        <RelativePath>%(_AppXamlResource.RecursiveDir)%(_AppXamlResource.Filename)%(_AppXamlResource.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>
