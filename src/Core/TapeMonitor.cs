@@ -2,9 +2,7 @@ namespace LTOG.Core;
 
 /// <summary>Everything known about one drive, published whole on every change.</summary>
 /// <param name="Cartridge">null = unread or unreadable</param>
-/// <param name="Usage">mounted volume's size and free space; null when not mounted</param>
-public sealed record DriveState(TapeDrive Drive, CartridgeInfo? Cartridge = null,
-    (long Total, long Free)? Usage = null);
+public sealed record DriveState(TapeDrive Drive, CartridgeInfo? Cartridge = null);
 
 /// <summary>
 /// The one owner of tape-drive I/O and the app's only poll loop. tape.sys raises
@@ -22,26 +20,22 @@ public sealed class TapeMonitor(IActivityLog log)
 
     public IReadOnlyList<string> FreeLetters { get; private set; } = [];
 
-    /// <summary>
-    /// The UI is on screen. A mounted drive's 30 s MAM refresh only fires while it is:
-    /// each one is ~76 READ ATTRIBUTEs that starve the writer for ~10 s.
-    /// </summary>
-    public bool Visible { get; set; } = true;
-
     // ---- inputs --------------------------------------------------------------
 
     /// <summary>
-    /// A mount came up (read through its volume from now on) or went away (null:
-    /// the drive is fully re-read directly on a pass started now).
+    /// Keep the last cartridge snapshot while mounted. Refresh it after unmount.
     /// </summary>
     public void SetMount(string device, string? letter)
     {
         if (!_drives.TryGetValue(device, out var d)) return;
         d.Letter = letter;
-        d.MamReadAt = default;
-        if (letter != null) return;
+        if (letter != null)
+        {
+            if (d.State.Cartridge is { Position: not null } cartridge)
+                Publish(d, d.State with { Cartridge = cartridge with { Position = null } });
+            return;
+        }
         d.Status = uint.MaxValue;
-        Publish(d, d.State with { Usage = null });
         _ = PollNowAsync();
     }
 
@@ -100,7 +94,6 @@ public sealed class TapeMonitor(IActivityLog log)
         public string? Letter;                  // mounted volume
         public int Holds;                       // ExclusiveAsync in progress
         public uint Status = uint.MaxValue;     // at the last full read; MaxValue = re-read
-        public DateTime MamReadAt;              // last MAM read through the mounted volume
     }
 
     private void Publish(Drive d, DriveState next)
@@ -152,7 +145,9 @@ public sealed class TapeMonitor(IActivityLog log)
         var present = NativeTape.PresentDevices();
         if (present.SequenceEqual(_present)) return;
         _present = present;
-        var found = NativeTape.Enumerate(present, log);
+        var available = present.Where(dev => !_drives.TryGetValue(dev, out var d)
+            || (d.Letter == null && d.Holds == 0)).ToList();
+        var found = NativeTape.Enumerate(available, log);
         // keep a mounted or busy drive: its device node can be briefly unopenable
         foreach (var dev in _drives.Where(p => p.Value.Letter == null && p.Value.Holds == 0
                      && found.All(f => f.Device != p.Key)).Select(p => p.Key).ToList())
@@ -169,29 +164,10 @@ public sealed class TapeMonitor(IActivityLog log)
 
     private async Task PollAsync(Drive d)
     {
-        if (d.Holds > 0) return;
+        // Both MAM reads and volume capacity queries reach the physical tape
+        // through LTFS and can interrupt streaming. Use the last idle snapshot.
+        if (d.Holds > 0 || d.Letter != null) return;
         string dev = d.State.Drive.Device;
-
-        if (d.Letter is { } letter)
-        {
-            // off the UI thread: LTFS can hold statfs while it writes an index
-            (long, long)? usage;
-            try { usage = await Task.Run(() => { var di = new DriveInfo(letter); return (di.TotalSize, di.TotalFreeSpace); }); }
-            catch { usage = null; }
-            Publish(d, d.State with { Usage = usage });
-
-            // due but hidden: stays due, so it fires on the first pass once visible again
-            if (!Visible || DateTime.UtcNow - d.MamReadAt < TimeSpan.FromSeconds(30)) return;
-            d.MamReadAt = DateTime.UtcNow;
-            try
-            {
-                var prev = d.State.Cartridge;
-                if (await Task.Run(() => NativeTape.ReadMountedCartridge(letter, prev, log)) is { } c)
-                    Publish(d, d.State with { Cartridge = c });
-            }
-            catch { }
-            return;
-        }
 
         // full read (MODE SENSE, MAM, ...) only when the drive's state changed
         uint status = await Task.Run(() => NativeTape.ProbeStatus(dev));

@@ -37,9 +37,6 @@ public sealed class DriveStore(Settings settings, IActivityLog log, bool envOk)
         _monitor.Start();
     }
 
-    /// <summary>Whether the window is on screen (see <see cref="TapeMonitor.Visible"/>).</summary>
-    public bool Visible { set => _monitor.Visible = value; }
-
     private DriveViewModel? Find(string device) => Drives.FirstOrDefault(s => s.Drive.Device == device);
 
     private void UpdateGlobalEnabled()
@@ -74,7 +71,7 @@ public sealed class DriveStore(Settings settings, IActivityLog log, bool envOk)
             await _monitor.ExclusiveAsync(mapping.Device, async () =>
             {
                 await MountManager.MountAsync(mapping, settings, log, _monitor.VolumeUpAsync(letter));
-                _monitor.SetMount(mapping.Device, letter);   // inside: the re-read goes through the volume
+                _monitor.SetMount(mapping.Device, letter);
             });
             vm.Phase = MountPhase.Mounted;
             vm.SetMountedLetter(letter);

@@ -19,6 +19,14 @@
                         <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
                                    IsTextSelectionEnabled="True"
                                    Text="Applies to every tape drive. Start-up remount restores each drive that was mounted when LTOG last ran, on the same letter." />
+                        <CheckBox x:Name="MarkTapeFilesOfflineCheck"
+                                  Content="Mark tape files as offline"
+                                  Click="SettingChanged" />
+                        <CheckBox x:Name="BlockTapeDeletionCheck"
+                                  Content="Block file and folder deletion on tape"
+                                  Click="SettingChanged" />
+                        <TextBlock FontSize="12" Opacity="0.65" TextWrapping="Wrap"
+                                   Text="The offline attribute discourages thumbnail reads. Both options apply the next time a tape is mounted." />
                     </StackPanel>
                 </Border>
             </StackPanel>

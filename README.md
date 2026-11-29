@@ -68,13 +68,26 @@ Instructions below show how to individually build each part of the project.
 
 ### 1. WinLtfs (LTFS + WinFsp)
 
-The LTFS executables, tape backends, and `winfsp-x64.dll` are built by the
-[WinLtfs](https://github.com/rlaphoenix/WinLtfs) project and consumed here as a
-pinned release.
+LTOG uses the executables and tape backends from a pinned
+[WinLtfs](https://github.com/rlaphoenix/WinLtfs) release. The full build requires
+Visual Studio or Build Tools with **Desktop development with C++** and a Windows SDK
+to build the patched WinFsp user-mode DLL.
 
-To build the engine from source yourself (MSYS2 + WinFsp toolchain), follow the
-build instructions in the [WinLtfs](https://github.com/rlaphoenix/WinLtfs) repo,
-then copy its `dist/` output into LTOG's `dist/winltfs/`.
+**Settings → Mounting** has two independent options that default to on and apply
+whenever a tape is mounted:
+
+- **Mark tape files as offline** reports Windows' `Offline` attribute from file
+  creation onward so Explorer can avoid reading files to generate thumbnails.
+- **Block file and folder deletion on tape** rejects filesystem deletion requests.
+  Renaming and moving within the tape volume remain available. Moving files to a
+  different volume requires removing the source, which this option blocks.
+
+For a custom WinLtfs build or `DistPath` override, build the patched DLL into the
+engine directory if using either option.
+
+```powershell
+.\native\build-winfsp.ps1 -Destination .\dist\winltfs\winfsp-x64.dll
+```
 
 ### 2. GUI
 

@@ -18,6 +18,8 @@ public sealed partial class SettingsPage : UserControl
     private void ApplySettingsToUi()
     {
         _loadingUi = true;
+        MarkTapeFilesOfflineCheck.IsChecked = App.Settings.MarkTapeFilesOffline;
+        BlockTapeDeletionCheck.IsChecked = App.Settings.BlockTapeDeletion;
         EjectAfterUnmountCheck.IsChecked = App.Settings.EjectAfterUnmount;
         RemountCheck.IsChecked = App.Settings.RemountAtStartup;
         CaptureIndexCheck.IsChecked = App.Settings.CaptureIndex;
@@ -72,6 +74,8 @@ public sealed partial class SettingsPage : UserControl
 
     private void SaveSettingsFromUi()
     {
+        App.Settings.MarkTapeFilesOffline = MarkTapeFilesOfflineCheck.IsChecked == true;
+        App.Settings.BlockTapeDeletion = BlockTapeDeletionCheck.IsChecked == true;
         App.Settings.EjectAfterUnmount = EjectAfterUnmountCheck.IsChecked == true;
         App.Settings.RemountAtStartup = RemountCheck.IsChecked == true;
         App.Settings.CaptureIndex = CaptureIndexCheck.IsChecked == true;

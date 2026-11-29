@@ -32,18 +32,54 @@ public static class MountManager
     private delegate bool CtrlHandler(uint ctrlType);
     private static readonly CtrlHandler DetachOnCtrlC = _ => FreeConsole();
 
+    private const string OfflineMountOption = "ltog_offline";
+    private const string NoDeleteMountOption = "ltog_no_delete";
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int FuseIsLibOption(IntPtr environment, [MarshalAs(UnmanagedType.LPStr)] string option);
+
+    private static void RequireArchiveSupport(List<string> options)
+    {
+        var dll = Path.Combine(LtfsEnv.DistPath!, "winfsp-x64.dll");
+        if (NativeLibrary.TryLoad(dll, out var module))
+        {
+            try
+            {
+                // WinFsp's FUSE option lookup does not use the environment argument.
+                if (NativeLibrary.TryGetExport(module, "fsp_fuse_is_lib_option", out var export))
+                {
+                    var supports = Marshal.GetDelegateForFunctionPointer<FuseIsLibOption>(export);
+                    if (options.All(option => supports(IntPtr.Zero, option) != 0))
+                        return;
+                }
+            }
+            finally
+            {
+                NativeLibrary.Free(module);
+            }
+        }
+
+        throw new IOException($"Tape archive support requires LTOG's patched WinFsp DLL at '{dll}'.");
+    }
+
     /// <summary>
     /// Start ltfs.exe for a mapping, with the mount options from <paramref name="s"/>,
     /// and wait for the volume to come up (<paramref name="volumeUp"/>).
     /// </summary>
     public static async Task MountAsync(Mapping m, Settings s, IActivityLog log, Task volumeUp)
     {
+        var archiveOptions = new List<string>();
+        if (s.MarkTapeFilesOffline) archiveOptions.Add(OfflineMountOption);
+        if (s.BlockTapeDeletion) archiveOptions.Add(NoDeleteMountOption);
+        if (archiveOptions.Count > 0) RequireArchiveSupport(archiveOptions);
+
         // Build the argument list once, so the logged command line is exactly
         // what we hand to the process.
         var args = new List<string> { $@"\\.\{m.Letter}", "-f" };
         void Opt(string o) { args.Add("-o"); args.Add(o); }
         Opt($"config_file={LtfsEnv.LtfsConfFuse}");
         Opt(DevNameOpt(m.Device));
+        foreach (var option in archiveOptions) Opt(option);
         Opt(!s.OverrideSyncPolicy ? "sync_type=close"
             : s.SyncPolicyMode == 0 ? "sync_type=unmount"
             : $"sync_type=time@{s.SyncPeriodMinutes}");

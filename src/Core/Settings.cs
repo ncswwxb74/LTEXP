@@ -21,6 +21,8 @@ public class Settings
     public int SyncPeriodMinutes { get; set; } = 5;
 
     // --- applies to every drive ---
+    public bool MarkTapeFilesOffline { get; set; } = true;
+    public bool BlockTapeDeletion { get; set; } = true;
     public bool EjectAfterUnmount { get; set; }
     public bool RemountAtStartup { get; set; }   // remount every persisted mapping at sign-in
 

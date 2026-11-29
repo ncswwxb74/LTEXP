@@ -28,7 +28,7 @@ each third-party component is governed solely by its own license.
 
 ## WinFsp — GPL-3.0 with FLOSS exception
 
-`winfsp-x64.dll` (in `dist/`) and `winfsp-2.1.25156.msi` (bundled by the
+`winfsp-x64.dll` (in `dist/winltfs/`) and `winfsp-2.1.25156.msi` (bundled by the
 installer and run to install the signed kernel driver)
 
 - **License:** GNU GPL v3.0 with the WinFsp FLOSS exception. The GPLv3 text is
@@ -38,7 +38,8 @@ installer and run to install the signed kernel driver)
   project.
 - **Copyright:** © Bill Zissimopoulos.
 - **Corresponding source:** <https://github.com/winfsp/winfsp> (release tag
-  `v2.1`, version 2.1.25156 — the same version as the bundled DLL/MSI).
+  `v2.1`, version 2.1.25156). LTOG builds the user-mode DLL with
+  [winfsp-archive.patch](native/winfsp-archive.patch). The MSI comes from WinFsp.
 
 ## GNU libiconv — LGPL-2.1-or-later
 

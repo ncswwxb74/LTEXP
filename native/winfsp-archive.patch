@@ -1,0 +1,112 @@
+diff --git a/src/dll/fuse/fuse.c b/src/dll/fuse/fuse.c
+index dae28a0..cf113fd 100644
+--- a/src/dll/fuse/fuse.c
++++ b/src/dll/fuse/fuse.c
+@@ -78,6 +78,8 @@ static struct fuse_opt fsp_fuse_core_opts[] =
+ 
+     FSP_FUSE_CORE_OPT("dothidden", dothidden, 1),
+     FSP_FUSE_CORE_OPT("nodothidden", dothidden, 0),
++    FSP_FUSE_CORE_OPT("ltog_offline", ltog_offline, 1),
++    FSP_FUSE_CORE_OPT("ltog_no_delete", ltog_no_delete, 1),
+ 
+     FUSE_OPT_KEY("fstypename=", 'F'),
+     FUSE_OPT_KEY("volname=", 'v'),
+@@ -904,6 +906,8 @@ FSP_FUSE_API struct fuse *fsp_fuse_new(struct fsp_fuse_env *env,
+     f->set_gid = opt_data.set_gid; f->gid = opt_data.gid;
+     f->rellinks = opt_data.rellinks;
+     f->dothidden = opt_data.dothidden;
++    f->ltog_offline = opt_data.ltog_offline;
++    f->ltog_no_delete = opt_data.ltog_no_delete;
+     f->ThreadCount = opt_data.ThreadCount;
+     memcpy(&f->ops, ops, opsize);
+     f->data = data;
+diff --git a/src/dll/fuse/fuse_intf.c b/src/dll/fuse/fuse_intf.c
+index 37acd0f..6d5339d 100644
+--- a/src/dll/fuse/fuse_intf.c
++++ b/src/dll/fuse/fuse_intf.c
+@@ -521,6 +521,9 @@ static NTSTATUS fsp_fuse_intf_GetFileInfoFunnel(FSP_FILE_SYSTEM *FileSystem,
+     }
+     if (StatEx)
+         FileInfo->FileAttributes |= fsp_fuse_intf_MapFlagsToFileAttributes(stbuf.st_flags);
++    /* Expose the cost of reading tape data in every metadata response. */
++    if (f->ltog_offline && 0100000 /* S_IFREG */ == (stbuf.st_mode & 0170000))
++        FileInfo->FileAttributes |= FILE_ATTRIBUTE_OFFLINE;
+     if (f->dothidden)
+     {
+         const char *basename = PosixPath;
+@@ -890,6 +893,9 @@ static NTSTATUS fsp_fuse_intf_Create(FSP_FILE_SYSTEM *FileSystem,
+     int err;
+     NTSTATUS Result;
+ 
++    if (f->ltog_no_delete && (CreateOptions & FILE_DELETE_ON_CLOSE))
++        return STATUS_CANNOT_DELETE;
++
+     if (0 != ExtraBuffer)
+     {
+         if (!ExtraBufferIsReparsePoint)
+@@ -1107,6 +1113,9 @@ static NTSTATUS fsp_fuse_intf_Open(FSP_FILE_SYSTEM *FileSystem,
+     int err;
+     NTSTATUS Result;
+ 
++    if (f->ltog_no_delete && (CreateOptions & FILE_DELETE_ON_CLOSE))
++        return STATUS_CANNOT_DELETE;
++
+     if (0 != (CreateOptions & FILE_DELETE_ON_CLOSE) &&
+         0 != (f->conn_want & FSP_FUSE_CAP_DELETE_ACCESS) && 0 != f->ops.access)
+     {
+@@ -1331,7 +1340,7 @@ static VOID fsp_fuse_intf_Cleanup(FSP_FILE_SYSTEM *FileSystem,
+      * LegacyUnlinkRename option to opt out of the POSIX unlink semantics.
+      */
+ 
+-    if (Flags & FspCleanupDelete)
++    if (!f->ltog_no_delete && (Flags & FspCleanupDelete))
+         if (filedesc->IsDirectory && !filedesc->IsReparsePoint)
+         {
+             if (0 != f->ops.rmdir)
+@@ -1726,6 +1735,9 @@ static NTSTATUS fsp_fuse_intf_CanDelete(FSP_FILE_SYSTEM *FileSystem,
+     struct fuse_dirhandle dh;
+     int err;
+ 
++    if (f->ltog_no_delete)
++        return STATUS_CANNOT_DELETE;
++
+     if (0 != (f->conn_want & FSP_FUSE_CAP_DELETE_ACCESS) && 0 != f->ops.access)
+     {
+         NTSTATUS Result;
+diff --git a/src/dll/fuse/fuse_loop.c b/src/dll/fuse/fuse_loop.c
+index 7eafe41..97b6e56 100644
+--- a/src/dll/fuse/fuse_loop.c
++++ b/src/dll/fuse/fuse_loop.c
+@@ -184,7 +184,9 @@ static NTSTATUS fsp_fuse_loop_start(struct fuse *f)
+             f->has_slashdot = 0 == err && 0040000 == (stbuf.st_mode & 0170000);
+         }
+     }
+-    if (0 == (f->conn_want & FSP_FUSE_CAP_DELETE_ACCESS) || 0 == f->ops.access)
++    /* Deletion protection needs CanDelete callbacks for regular files too. */
++    if (!f->ltog_no_delete &&
++        (0 == (f->conn_want & FSP_FUSE_CAP_DELETE_ACCESS) || 0 == f->ops.access))
+         f->VolumeParams.PostDispositionWhenNecessaryOnly = 1;
+     if (0 != f->ops.listxattr && 0 != f->ops.getxattr &&
+         0 != f->ops.setxattr && 0 != f->ops.removexattr)
+diff --git a/src/dll/fuse/library.h b/src/dll/fuse/library.h
+index dc98122..491b6d4 100644
+--- a/src/dll/fuse/library.h
++++ b/src/dll/fuse/library.h
+@@ -57,6 +57,7 @@ struct fuse
+     int set_gid, gid;
+     int rellinks;
+     int dothidden;
++    int ltog_offline, ltog_no_delete;
+     unsigned ThreadCount;
+     struct fuse_operations ops;
+     void *data;
+@@ -150,7 +151,8 @@ struct fsp_fuse_core_opt_data
+         set_uidmap,
+         set_attr_timeout, attr_timeout,
+         rellinks,
+-        dothidden;
++        dothidden,
++        ltog_offline, ltog_no_delete;
+     int set_FileInfoTimeout,
+         set_DirInfoTimeout,
+         set_EaTimeout,

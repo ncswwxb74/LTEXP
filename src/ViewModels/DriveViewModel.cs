@@ -188,8 +188,8 @@ public sealed class DriveViewModel : INotifyPropertyChanged
     public string UsedText => SchemaSnapshot.FormatSize(_capacity - _free);
     public string FreeText => SchemaSnapshot.FormatSize(_free);
     public string CapacityText => SchemaSnapshot.FormatSize(_capacity);
-    public string UsageSource => _phase == MountPhase.Mounted && _state.Usage != null
-        ? "Live, from the mounted volume"
+    public string UsageSource => _phase == MountPhase.Mounted
+        ? "Last cartridge memory reading. Refreshes after unmount."
         : LastCart?.State == CartridgeState.Ltfs ? "From the cartridge memory (data partition)"
         : "From the cartridge memory (all partitions)";
 
@@ -232,13 +232,10 @@ public sealed class DriveViewModel : INotifyPropertyChanged
             .Select(p => (Cap: (long)p.Cap!.Value << 20, Rem: (long)p.Rem << 20))
             .ToList();
 
-        // capacity: live from a mounted volume, else the per-partition MAM figures, as LTFS reports them
         bool ltfs = c?.State == CartridgeState.Ltfs && parts.Count >= 2;
-        (_capacity, _free) = _phase == MountPhase.Mounted && _state.Usage is { } live ? live : (0, 0);
-        if (_capacity == 0)
-            (_capacity, _free) = ltfs
-                ? TapeRecord.LtfsSpace(parts[0].Cap, parts[^1].Cap, parts[^1].Rem)
-                : (parts.Sum(p => p.Cap), parts.Sum(p => p.Rem));
+        (_capacity, _free) = ltfs
+            ? TapeRecord.LtfsSpace(parts[0].Cap, parts[^1].Cap, parts[^1].Rem)
+            : (parts.Sum(p => p.Cap), parts.Sum(p => p.Rem));
 
         // remember each volume's serial and partitions for the Tapes and Search pages (indexes
         // don't carry them): saved when they change, and when the tape is loaded, mounted,

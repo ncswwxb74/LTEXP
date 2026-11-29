@@ -12,22 +12,23 @@
 
     The licenses shipped in the WinLtfs release are kept at dist\licenses.
 
-    The LTFS engine + WinFsp port (ltfs.exe, backends, winfsp-x64.dll) is built by
-    the WinLtfs project (https://github.com/rlaphoenix/WinLtfs); LTOG bundles a
-    pinned, checksum-verified release of it. No MSYS2/WinFsp toolchain needed here.
+    The WinLtfs executables and backends come from a checksum-verified release.
+    The build replaces its WinFsp user-mode DLL with the archive-aware build from
+    native/build-winfsp.ps1. The installer uses the official signed WinFsp driver.
 
     Run from a normal PowerShell prompt (no elevation needed):
 
         pwsh -File build.ps1
 
     Build prerequisites (the script checks for these and fails clearly if missing):
-      * Internet access to fetch the pinned WinLtfs release - unless -SkipNative
+      * Git, Visual Studio C++ Build Tools (x64), a Windows SDK, and network
+        access to fetch WinLtfs and WinFsp - unless -SkipNative
       * .NET 8 SDK
       * Inno Setup 6.3+ (build-installer.ps1 can install it via winget)
 
 .PARAMETER SkipNative
-    Reuse the WinLtfs binaries already in dist\winltfs\ and skip the download. Use
-    when iterating on the GUI/installer. Fails if dist\winltfs\ltfs.exe is absent.
+    Reuse the WinLtfs binaries and patched WinFsp DLL in dist\winltfs\.
+    Use when iterating on the GUI/installer after a full build.
 
 .PARAMETER NoInstaller
     Build the engine and GUI but stop before the installer.
@@ -107,7 +108,7 @@ if ($SkipNative) {
     if (-not (Test-Path (Join-Path $DistWinLtfs 'ltfs.exe'))) {
         throw "dist\winltfs\ltfs.exe is missing - cannot use -SkipNative without a prior download."
     }
-    Info 'reusing existing dist\winltfs native binaries'
+    Info 'reusing existing dist\winltfs native binaries (requires the patched WinFsp DLL)'
 } else {
     Step "Fetching WinLtfs $WinLtfsVersion native engine"
     $zip = Join-Path ([IO.Path]::GetTempPath()) "WinLtfs-v$WinLtfsVersion-portable.zip"
@@ -129,7 +130,9 @@ if ($SkipNative) {
         Remove-RepoPath $DistLicenses
         Move-Item -LiteralPath $winltfsLicenses -Destination $DistLicenses
     }
-    Info 'WinLtfs engine + WinFsp DLL staged into dist\winltfs (licenses -> dist\licenses)'
+    Step 'Building the WinFsp user-mode DLL with tape archive support'
+    & (Join-Path $Root 'native\build-winfsp.ps1') -Destination (Join-Path $DistWinLtfs 'winfsp-x64.dll')
+    Info 'WinLtfs engine + patched WinFsp DLL staged into dist\winltfs (licenses -> dist\licenses)'
 }
 
 # ------------------------------------------------------------------ 3. GUI ---
