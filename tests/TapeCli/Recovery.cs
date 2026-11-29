@@ -65,6 +65,12 @@ internal static partial class Program
         Directory.CreateDirectory(foreign);
         File.WriteAllText(Path.Join(foreign, "keep"), "owned by someone else");
         fixture.SaveReceipt();
+        Directory.CreateDirectory(fixture.Destination);
+        string stream = fixture.Destination + ":keep:$DATA";
+        File.WriteAllText(stream, "directory stream");
+        await Throws<IOException>(() => fixture.Run(null), error => error.Message.Contains("named stream", StringComparison.Ordinal));
+        Equal("directory stream", File.ReadAllText(stream));
+        File.Delete(stream);
         await Throws<IOException>(() => fixture.Run(null));
         Equal("owned by someone else", File.ReadAllText(Path.Join(foreign, "keep")));
     }
@@ -241,6 +247,7 @@ internal static partial class Program
         }
     }
 }
+
 
 
 

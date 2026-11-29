@@ -380,8 +380,34 @@ internal static class TapeRestoreJob
     private static void EnsureEmpty(string destination)
     {
         SafePaths.NoLinks(destination);
-        if (File.Exists(destination) || Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
+        if (File.Exists(destination)) throw new IOException($"Choose an empty tape recovery destination: '{destination}'.");
+        if (!Directory.Exists(destination)) return;
+        if (Directory.EnumerateFileSystemEntries(destination).Any())
             throw new IOException($"Choose an empty tape recovery destination: '{destination}'.");
+        CheckDestinationStreams(destination);
+    }
+
+    private static void CheckDestinationStreams(string directory)
+    {
+        IntPtr search = FindFirstStream(directory, 0, out StreamInfo stream, 0);
+        if (search == new IntPtr(-1))
+        {
+            int error = Marshal.GetLastWin32Error();
+            if (error is 38 or 1 or 50) return;
+            throw new IOException($"Could not inspect destination directory streams (Windows error {error}): '{directory}'.");
+        }
+        try
+        {
+            do
+            {
+                if (stream.Name != "::$DATA")
+                    throw new IOException($"The restore directory already has a named stream: '{directory}'.");
+            }
+            while (FindNextStream(search, out stream));
+            if (Marshal.GetLastWin32Error() != 38)
+                throw new IOException($"Could not inspect destination directory streams: '{directory}'.");
+        }
+        finally { FindClose(search); }
     }
 
     private static void PublishTree(string tree, string destination, string readyPath, string completePath)
@@ -438,6 +464,24 @@ internal static class TapeRestoreJob
     [StructLayout(LayoutKind.Sequential)]
     private struct BasicInfo { internal long Created, Accessed, Written, Changed; internal uint Attributes; }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StreamInfo
+    {
+        internal long Length;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 296)] internal string Name;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "FindFirstStreamW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr FindFirstStream(string path, int level, out StreamInfo data, uint flags);
+
+    [DllImport("kernel32.dll", EntryPoint = "FindNextStreamW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindNextStream(IntPtr handle, out StreamInfo data);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool FindClose(IntPtr handle);
+
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle OpenDirectory(string path, uint access, uint share, IntPtr security,
         uint creation, uint flags, IntPtr template);
@@ -450,4 +494,5 @@ internal static class TapeRestoreJob
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetBasicInfo(SafeFileHandle handle, int informationClass, out BasicInfo info, uint bytes);
 }
+
 
