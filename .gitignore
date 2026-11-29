@@ -6,3 +6,10 @@
 *.log
 *.swp
 .vs/
+
+**/bin/
+**/obj/
+/artifacts/
+
+/native/headless/out/
+/native/writer/out/
