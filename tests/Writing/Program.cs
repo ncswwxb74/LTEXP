@@ -42,10 +42,28 @@ await Test("PAX interoperability and indexed byte offsets", async dir =>
     True(tail.All(b => b == 0));
     if (OperatingSystem.IsWindows() && File.Exists(Path.Combine(Environment.SystemDirectory, "tar.exe")))
     {
+        // Some localized Windows bsdtar builds cannot print Chinese pathnames in the active ANSI code page.
+        // On CI also check the independent Python PAX reader, including the exact Unicode name and content.
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true" || Environment.GetEnvironmentVariable("LTEXP_TEST_PYTHON") is not null)
+        {
+            var python = new ProcessStartInfo(Environment.GetEnvironmentVariable("LTEXP_TEST_PYTHON") ?? "python") { UseShellExecute = false };
+            python.ArgumentList.Add("-c");
+            python.ArgumentList.Add("import sys,tarfile,hashlib; t=tarfile.open(sys.argv[1],mode='r:'); m=t.getmember(sys.argv[2]); assert len(t.getmembers())==4; assert hashlib.sha256(t.extractfile(m).read()).hexdigest()==sys.argv[3]");
+            var target = current.Single(x => x.Location.MemberPath!.EndsWith(longName,StringComparison.Ordinal));
+            python.ArgumentList.Add(Path.Combine(dir, pack.TrimStart('/')));
+            python.ArgumentList.Add(target.Location.MemberPath!);
+            python.ArgumentList.Add(target.Sha256);
+            using var check = Process.Start(python)!;
+            await check.WaitForExitAsync();
+            if (check.ExitCode != 0) throw new Exception("Independent UTF-8 PAX archive read failed.");
+        }
+        var portable = new Fixture(ArchiveLayout.PaxTar, [(new string('a',190) + ".txt", Bytes(300_123)), ("empty", []), ("plain", [7,2,8])], ads: true);
+        var ascii = await portable.Run(wrapped);
+        string asciiPack = ascii.Manifest.Entries.First(e => e.Version != null).Version!.Streams[0].Location.TapePath;
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"))
             { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         info.ArgumentList.Add("-tf");
-        info.ArgumentList.Add(Path.Combine(dir, pack.TrimStart('/')));
+        info.ArgumentList.Add(Path.Combine(dir, asciiPack.TrimStart('/')));
         using var tool = Process.Start(info)!;
         var list = tool.StandardOutput.ReadToEndAsync();
         var error = tool.StandardError.ReadToEndAsync();
