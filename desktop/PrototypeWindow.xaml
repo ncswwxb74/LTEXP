@@ -1,0 +1,424 @@
+<Window x:Class="LTEXP.Desktop.PrototypeWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:LTEXP.Desktop" Title="LTEXP">
+    <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Default">
+                        <SolidColorBrush x:Key="PreviewAddFill" Color="#263BB45A"/>
+                        <SolidColorBrush x:Key="PreviewAddStroke" Color="#67C77C"/>
+                        <SolidColorBrush x:Key="PreviewEditFill" Color="#3AC68D18"/><SolidColorBrush x:Key="PreviewEditStroke" Color="#FFD16A"/>
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="PreviewAddFill" Color="#DDF4E3"/>
+                        <SolidColorBrush x:Key="PreviewAddStroke" Color="#1D7F3E"/>
+                        <SolidColorBrush x:Key="PreviewEditFill" Color="#FFF0BF"/><SolidColorBrush x:Key="PreviewEditStroke" Color="#8D5B00"/>
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="PreviewAddFill" Color="Transparent"/>
+                        <SolidColorBrush x:Key="PreviewAddStroke" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                        <SolidColorBrush x:Key="PreviewEditFill" Color="Transparent"/><SolidColorBrush x:Key="PreviewEditStroke" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="Card" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="6"/>
+                <Setter Property="Padding" Value="16"/>
+            </Style>
+            <Style x:Key="Muted" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style x:Key="FileItem" TargetType="ListViewItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="MinHeight" Value="34"/>
+                <Setter Property="Margin" Value="0"/>
+            </Style>
+            <DataTemplate x:Key="FileRow" x:DataType="local:PreviewFileRow">
+                <Grid MinHeight="50">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto" MinHeight="34"/><RowDefinition Height="Auto" MinHeight="16"/></Grid.RowDefinitions>
+                    <Border Grid.RowSpan="2" Background="{ThemeResource PreviewAddFill}" BorderBrush="{ThemeResource PreviewAddStroke}"
+                            BorderThickness="3,0,0,0" CornerRadius="3" Visibility="{x:Bind AddedVisibility}"/>
+                    <Border Grid.RowSpan="2" Background="{ThemeResource PreviewEditFill}" BorderBrush="{ThemeResource PreviewEditStroke}"
+                            BorderThickness="3,0,0,0" CornerRadius="3" Visibility="{x:Bind UpdatedVisibility}"/>
+                    <Grid Padding="4,0,8,0" ColumnSpacing="8" MinHeight="34" Visibility="{x:Bind ContentVisibility}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/><ColumnDefinition Width="{x:Bind StatusColumnWidth}"/></Grid.ColumnDefinitions>
+                        <Grid ToolTipService.ToolTip="{x:Bind Name}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="+" Visibility="{x:Bind AddedVisibility}" FontWeight="SemiBold" Foreground="{ThemeResource PreviewAddStroke}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            <TextBlock Text="~" Visibility="{x:Bind UpdatedVisibility}" FontWeight="SemiBold" Foreground="{ThemeResource PreviewEditStroke}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            <Grid Grid.Column="1" Margin="{x:Bind IndentMargin}" ColumnSpacing="3">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Button Width="16" Height="18" Padding="0" Background="Transparent" BorderThickness="0"
+                                        Visibility="{x:Bind ExpanderVisibility}" Click="ToggleFolderExpand" Tag="{x:Bind ExpandKey}">
+                                    <FontIcon Glyph="{x:Bind ExpanderGlyph}" FontSize="10"/>
+                                </Button>
+                                <FontIcon Grid.Column="1" Glyph="{x:Bind Glyph}" FontSize="16" Foreground="{x:Bind IconBrush}"/>
+                                <TextBlock Grid.Column="2" Text="{x:Bind Name}" Foreground="{x:Bind NameForeground}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                        </Grid>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Size}" TextAlignment="Right" VerticalAlignment="Center" FontSize="12" Style="{StaticResource Muted}"/>
+                        <ContentPresenter Grid.Column="2" Content="{x:Bind StatusElement}" Margin="6,0,0,0" VerticalAlignment="Center"
+                                          HorizontalContentAlignment="Stretch"/>
+                    </Grid>
+                    <ContentPresenter Grid.Row="1" Content="{x:Bind TapeStrip}" Visibility="{x:Bind TapeStripVisibility}"
+                                      Margin="4,0,8,4" HorizontalContentAlignment="Stretch"/>
+                    <ContentPresenter Grid.RowSpan="{x:Bind TreeGuideRowSpan}" Content="{x:Bind TreeGuides}"
+                                      HorizontalAlignment="Left" VerticalAlignment="Stretch" Margin="16,0,0,0" IsHitTestVisible="False"/>
+                </Grid>
+            </DataTemplate>
+            </ResourceDictionary>
+        </Grid.Resources>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+            <TitleBar x:Name="PreviewTitleBar">
+                <TitleBar.Resources>
+                    <x:Double x:Key="TitleBarMinDragRegionWidth">0</x:Double>
+                    <HorizontalAlignment x:Key="TitleBarContentHorizontalAlignment">Left</HorizontalAlignment>
+                    <SolidColorBrush x:Key="SelectorBarItemPillFill" Color="Transparent"/>
+                    <StaticResource x:Key="SelectorBarItemBackgroundSelected" ResourceKey="SubtleFillColorSecondaryBrush"/>
+                </TitleBar.Resources>
+                <TitleBar.IconSource><FontIconSource Glyph="&#xE96A;"/></TitleBar.IconSource>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="LTEXP" FontSize="20" FontWeight="ExtraBold" CharacterSpacing="45" VerticalAlignment="Center"/>
+                    <SelectorBar x:Name="Navigation" SelectionChanged="SelectPage">
+                        <SelectorBarItem x:Name="DrivesNav" Text="{local:Tr Key=Drives}"><SelectorBarItem.Icon><FontIcon Glyph="&#xEDA2;"/></SelectorBarItem.Icon></SelectorBarItem>
+                        <SelectorBarItem x:Name="FilesNav" Text="{local:Tr Key=Files}"><SelectorBarItem.Icon><FontIcon Glyph="&#xE8B7;"/></SelectorBarItem.Icon></SelectorBarItem>
+                        <SelectorBarItem x:Name="LogsNav" Text="{local:Tr Key=Logs}"><SelectorBarItem.Icon><FontIcon Glyph="&#xE7C3;"/></SelectorBarItem.Icon></SelectorBarItem>
+                    </SelectorBar>
+                </StackPanel>
+                <TitleBar.RightHeader>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Border x:Name="PreviewBadge" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="4" Padding="8,3">
+                            <TextBlock Text="{local:Tr Key='UI preview'}" FontSize="12" Style="{StaticResource Muted}"/>
+                        </Border>
+                        <Button x:Name="SettingsNav" Click="ShowSettings" Background="Transparent" BorderThickness="0" Padding="8"
+                                ToolTipService.ToolTip="{local:Tr Key=Settings}" AutomationProperties.Name="{local:Tr Key=Settings}">
+                            <FontIcon Glyph="&#xE713;" FontSize="16"/>
+                        </Button>
+                    </StackPanel>
+                </TitleBar.RightHeader>
+            </TitleBar>
+        </Border>
+
+        <Grid x:Name="DrivesPage" Grid.Row="1">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="24,8"
+                    Background="{ThemeResource SubtleFillColorTertiaryBrush}">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="{local:Tr Key='Discovered drives'}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="DriveSelector" MinWidth="280" SelectionChanged="SelectDrive" AutomationProperties.Name="{local:Tr Key='Discovered drives'}"/>
+                        <TextBlock x:Name="DriveCountText" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <ToggleButton x:Name="AutoDiscoverToggle" IsChecked="True" Click="ToggleAutoDiscover">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE9D9;" FontSize="13"/><TextBlock Text="{local:Tr Key='Auto-discover'}"/></StackPanel>
+                        </ToggleButton>
+                        <Button x:Name="ScanDrivesButton" Click="ScanDrives">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE72C;" FontSize="13"/><TextBlock Text="{local:Tr Key='Scan drives'}"/></StackPanel>
+                        </Button>
+                        <Button Content="{local:Tr Key='Simulate hardware'}">
+                            <Button.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="{local:Tr Key='Add simulated LTO-9 drive'}" Click="AddSimulatedDrive"/>
+                                    <MenuFlyoutItem x:Name="DisconnectDriveMenu" Text="{local:Tr Key='Disconnect current drive'}" Click="DisconnectCurrentDrive"/>
+                                    <MenuFlyoutSeparator/>
+                                    <MenuFlyoutItem Text="{local:Tr Key='Restore default drives'}" Click="RestoreDefaultDrives"/>
+                                </MenuFlyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border x:Name="DriveHeaderBar" Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" Padding="24,12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Spacing="3">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock x:Name="DriveModelText" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                            <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="10" Padding="8,1" VerticalAlignment="Center">
+                                <TextBlock x:Name="DriveGenerationText" FontWeight="SemiBold" FontSize="12" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                            </Border>
+                            <ProgressRing x:Name="DriveBusyRing" Width="16" Height="16" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock x:Name="DriveStatus" Style="{StaticResource Muted}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <CheckBox x:Name="ReadOnly" Content="{local:Tr Key='Read-only'}" MinWidth="0" Checked="ProtectChanged" Unchecked="ProtectChanged"/>
+                        <Button x:Name="FormatButton" Content="{local:Tr Key=Format}" Click="FormatTape"/>
+                        <Button x:Name="LoadButton" Content="{local:Tr Key=Load}" Click="LoadTape" Style="{StaticResource AccentButtonStyle}"/>
+                        <Button x:Name="EjectButton" Content="{local:Tr Key=Eject}" Click="EjectTape"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <ScrollViewer x:Name="DriveBodyScroll" Grid.Row="2" Padding="24,16,24,24" MaxWidth="1130" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="12">
+                    <InfoBar x:Name="DriveNotice" IsClosable="True"/>
+                    <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE96A;" FontSize="18"/><TextBlock Text="{local:Tr Key=Cartridge}" Style="{StaticResource SubtitleTextBlockStyle}"/></StackPanel>
+                        </Expander.Header>
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Name="NoCartridge" Text="{local:Tr Key='No cartridge loaded'}" Style="{StaticResource Muted}" Visibility="Collapsed"/>
+                            <Border x:Name="UnformattedBanner" Style="{StaticResource Card}" Visibility="Collapsed">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="3">
+                                        <TextBlock Text="{local:Tr Key='Unformatted cartridge'}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{local:Tr Key='This tape does not contain an LTFS partition yet. Format it as LTFS before writing backups.'}" Style="{StaticResource Muted}" FontSize="12"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="{local:Tr Key='Format as LTFS'}" Click="FormatTape" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <StackPanel x:Name="CartridgeStats" Spacing="10">
+                                <Border Style="{StaticResource Card}"><StackPanel Spacing="4"><TextBlock Text="{local:Tr Key='Volume label'}" Style="{StaticResource Muted}"/><TextBlock x:Name="VolumeLabel" Style="{StaticResource SubtitleTextBlockStyle}"/></StackPanel></Border>
+                                <Border x:Name="UsageCard" Style="{StaticResource Card}">
+                                    <StackPanel Spacing="12">
+                                        <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                            <StackPanel><TextBlock Text="{local:Tr Key=Capacity}" Style="{StaticResource Muted}"/><TextBlock x:Name="TotalCapacityText" Style="{StaticResource TitleTextBlockStyle}"/></StackPanel>
+                                            <StackPanel Grid.Column="1"><TextBlock Text="{local:Tr Key=Free}" Style="{StaticResource Muted}"/><TextBlock x:Name="FreeSpace" Style="{StaticResource TitleTextBlockStyle}"/></StackPanel>
+                                            <StackPanel Grid.Column="2"><TextBlock Text="{local:Tr Key=Used}" Style="{StaticResource Muted}"/><TextBlock x:Name="UsedSpace" Style="{StaticResource TitleTextBlockStyle}"/></StackPanel>
+                                        </Grid>
+                                        <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <ProgressBar x:Name="Usage" VerticalAlignment="Center"/><TextBlock x:Name="UsageLabel" Grid.Column="1"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+                                <Grid x:Name="CartridgeFacts" ColumnSpacing="10" RowSpacing="10"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Expander>
+                    <Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xEDA2;" FontSize="18"/><TextBlock Text="{local:Tr Key='Tape drive'}" Style="{StaticResource SubtitleTextBlockStyle}"/></StackPanel>
+                        </Expander.Header>
+                        <Grid x:Name="DriveFacts" ColumnSpacing="10" RowSpacing="10"/>
+                    </Expander>
+                    <Expander x:Name="MamExpander" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="9"><FontIcon Glyph="&#xE943;" FontSize="18"/><TextBlock Text="{local:Tr Key='All raw attributes'}" Style="{StaticResource SubtitleTextBlockStyle}"/></StackPanel>
+                        </Expander.Header>
+                        <StackPanel x:Name="MamTable" Spacing="4"/>
+                    </Expander>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Button x:Name="BottomFormatButton" Content="{local:Tr Key=Format}" Click="FormatTape" HorizontalAlignment="Stretch"/>
+                        <Button x:Name="UnformatButton" Grid.Column="1" Content="{local:Tr Key=Unformat}" Click="UnformatTape" HorizontalAlignment="Stretch"/>
+                        <Button x:Name="CheckButton" Grid.Column="2" Content="{local:Tr Key='Check volume'}" Click="CheckTape" HorizontalAlignment="Stretch"/>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+            <Grid x:Name="NoDrivesPanel" Grid.Row="2" Visibility="Collapsed" Padding="24">
+                <Border Style="{StaticResource Card}" MaxWidth="620" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
+                    <StackPanel Spacing="12">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <FontIcon Glyph="&#xE967;" FontSize="24"/>
+                            <TextBlock Text="{local:Tr Key='No tape drives detected'}" Style="{StaticResource SubtitleTextBlockStyle}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="{local:Tr Key='Check drive power, SAS or Fibre Channel cables, and Windows tape drivers. Enable auto-discover or scan again after connecting a drive.'}" Style="{StaticResource Muted}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="{local:Tr Key='Scan drives'}" Click="ScanDrives" Style="{StaticResource AccentButtonStyle}"/>
+                            <Button Content="{local:Tr Key='Restore default drives'}" Click="RestoreDefaultDrives"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <Grid x:Name="FilesPage" Grid.Row="1" Visibility="Collapsed" Background="Transparent">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <Border Grid.Row="0" Padding="12,6" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel x:Name="FileToolbar" Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="UndoButton" Click="UndoClick" Padding="8,6"
+                                ToolTipService.ToolTip="{local:Tr Key='Undo (Ctrl+Z)'}"
+                                AutomationProperties.Name="{local:Tr Key=Undo}">
+                            <FontIcon Glyph="&#xE7A7;" FontSize="14"/>
+                        </Button>
+                        <Button x:Name="RedoButton" Click="RedoClick" Padding="8,6"
+                                ToolTipService.ToolTip="{local:Tr Key='Redo (Ctrl+Y)'}"
+                                AutomationProperties.Name="{local:Tr Key=Redo}">
+                            <FontIcon Glyph="&#xE7A6;" FontSize="14"/>
+                        </Button>
+                        <Border Width="1" Margin="2,4" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                        <Button x:Name="ExecuteButton" Click="Execute" Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE768;" FontSize="14"/><TextBlock x:Name="ExecuteText"/></StackPanel>
+                        </Button>
+                        <Button x:Name="PauseButton" Click="Pause"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE769;" FontSize="14"/><TextBlock Text="{local:Tr Key=Pause}"/></StackPanel></Button>
+                        <Button x:Name="StopButton" Click="Stop"><StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE71A;" FontSize="14"/><TextBlock Text="{local:Tr Key=Stop}"/></StackPanel></Button>
+                        <TextBlock x:Name="RunSummary" VerticalAlignment="Center" Margin="6,0,0,0" Style="{StaticResource Muted}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                        <ToggleButton x:Name="ShowAllBackupsToggle" IsChecked="False" Checked="ShowAllTagsChanged" Unchecked="ShowAllTagsChanged"
+                                      AutomationProperties.Name="{local:Tr Key='Show all tags'}">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE81E;" FontSize="14"/><TextBlock Text="{local:Tr Key='Show all tags'}"/></StackPanel>
+                        </ToggleButton>
+                        <StackPanel Orientation="Horizontal" Spacing="1">
+                            <ToggleButton x:Name="ParallelToggle" IsChecked="True" CornerRadius="4,0,0,4"
+                                          Checked="ParallelViewChanged" Unchecked="ParallelViewChanged"
+                                          AutomationProperties.Name="{local:Tr Key='Parallel view'}"
+                                          ToolTipService.ToolTip="{local:Tr Key='Keep source and tape folders synchronized and aligned row by row'}">
+                                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE895;" FontSize="14"/><TextBlock Text="{local:Tr Key='Parallel view'}"/></StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="SyncScrollToggle" IsChecked="True" CornerRadius="0,4,4,0"
+                                          Checked="SyncScrollChanged" Unchecked="SyncScrollChanged"
+                                          AutomationProperties.Name="{local:Tr Key='Sync scroll'}"
+                                          ToolTipService.ToolTip="{local:Tr Key='Keep source and tape scroll positions synchronized (requires Parallel view)'}">
+                                <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8CB;" FontSize="14"/><TextBlock Text="{local:Tr Key='Sync scroll'}"/></StackPanel>
+                            </ToggleButton>
+                        </StackPanel>
+                        <ToggleButton x:Name="DetailsToggle" IsChecked="True" Click="ToggleDetails"
+                                      AutomationProperties.Name="{local:Tr Key=Details}">
+                            <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8FD;" FontSize="14"/><TextBlock Text="{local:Tr Key=Details}"/></StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
+                <TabView x:Name="FileTabs" Height="42" Margin="8,0,8,0" TabWidthMode="SizeToContent"
+                         IsAddTabButtonVisible="True" AddTabButtonClick="AddFileTab" TabCloseRequested="CloseFileTab"
+                         SelectionChanged="SelectFileTab" AutomationProperties.Name="{local:Tr Key='File tabs'}"/>
+            </Border>
+            <InfoBar x:Name="DuplicateNotice" Grid.Row="2" Severity="Warning" IsClosable="True"
+                     Title="{local:Tr Key='Duplicate reminder'}" Margin="12,6,12,0" Visibility="Collapsed"
+                     CloseButtonClick="DismissDuplicateNotice">
+                <InfoBar.ActionButton>
+                    <Button x:Name="DuplicateUndoButton" Content="{local:Tr Key=Undo}" Click="UndoClick"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <Grid Grid.Row="3">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="1.05*"/><ColumnDefinition Width="*"/><ColumnDefinition x:Name="DetailsColumn" Width="330"/></Grid.ColumnDefinitions>
+                <Border Background="Transparent" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Grid Margin="12,8,12,9" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Button x:Name="SourceUp" Click="GoSourceUp" AutomationProperties.Name="{local:Tr Key=Up}"><FontIcon Glyph="&#xE74A;" FontSize="14"/></Button>
+                            <TextBox x:Name="SourceAddress" Grid.Column="1" IsReadOnly="True" AutomationProperties.Name="{local:Tr Key='Source path'}"/>
+                        </Grid>
+                        <Border Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,1" Padding="14,7">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/><ColumnDefinition x:Name="SourceHeaderStatusCol" Width="138"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="{local:Tr Key=Name}" Margin="40,0,0,0" Style="{StaticResource Muted}"/>
+                                <TextBlock Grid.Column="1" Text="{local:Tr Key=Size}" TextAlignment="Right" Style="{StaticResource Muted}"/>
+                                <TextBlock Grid.Column="2" Margin="6,0,0,0" Text="{local:Tr Key='Backup status'}" Style="{StaticResource Muted}"/>
+                            </Grid>
+                        </Border>
+                        <ListView x:Name="SourceFiles" Grid.Row="2" SelectionMode="Extended" SelectionChanged="FileSelectionChanged" DoubleTapped="OpenSourceFolder"
+                                  ContainerContentChanging="ConfigureFileRowContainer"
+                                  ItemContainerStyle="{StaticResource FileItem}" ItemTemplate="{StaticResource FileRow}"
+                                  Padding="12,3,12,0" Background="Transparent" AutomationProperties.Name="{local:Tr Key='Source files'}">
+                            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                        </ListView>
+                        <TextBlock x:Name="SourceEmpty" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Style="{StaticResource Muted}" MaxWidth="260" IsHitTestVisible="False" Visibility="Collapsed"/>
+                    </Grid>
+                </Border>
+                <Border Grid.Column="1" Background="Transparent" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <Grid Margin="12,8,12,9" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Button x:Name="TapeUp" Click="GoTapeUp" AutomationProperties.Name="{local:Tr Key=Up}"><FontIcon Glyph="&#xE74A;" FontSize="14"/></Button>
+                            <TextBox x:Name="TapeAddress" Grid.Column="1" IsReadOnly="True" AutomationProperties.Name="{local:Tr Key='Tape path'}"/>
+                            <Button x:Name="ReturnToTape" Grid.Column="2" Click="ReturnToCurrentTape" Visibility="Collapsed" Content="{local:Tr Key='Current tape'}" FontSize="12"/>
+                        </Grid>
+                        <Border Grid.Row="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,1" Padding="14,7">
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/><ColumnDefinition x:Name="TapeHeaderStatusCol" Width="124"/></Grid.ColumnDefinitions>
+                                <TextBlock Text="{local:Tr Key=Name}" Margin="40,0,0,0" Style="{StaticResource Muted}"/>
+                                <TextBlock Grid.Column="1" Text="{local:Tr Key=Size}" TextAlignment="Right" Style="{StaticResource Muted}"/>
+                                <TextBlock Grid.Column="2" Margin="6,0,0,0" Text="{local:Tr Key='Backup versions'}" Style="{StaticResource Muted}"/>
+                            </Grid>
+                        </Border>
+                        <ListView x:Name="TapeFiles" Grid.Row="2" SelectionMode="Extended" SelectionChanged="FileSelectionChanged" DoubleTapped="OpenTapeFolder"
+                                  ContainerContentChanging="ConfigureFileRowContainer"
+                                  ItemContainerStyle="{StaticResource FileItem}" ItemTemplate="{StaticResource FileRow}"
+                                  Padding="12,3,12,0" Background="Transparent" AutomationProperties.Name="{local:Tr Key='Tape files'}">
+                            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+                        </ListView>
+                        <StackPanel x:Name="TapeEmptyPanel" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
+                            <TextBlock x:Name="TapeEmpty" HorizontalAlignment="Center" TextAlignment="Center" Style="{StaticResource Muted}" MaxWidth="260"/>
+                            <Button x:Name="GoToDrivesButton" Content="{local:Tr Key='Open drives'}" Click="OpenDrivesFromFiles" HorizontalAlignment="Center" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Grid x:Name="DetailsPane" Grid.Column="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel Margin="18,14,18,10" Spacing="4">
+                        <TextBlock Text="{local:Tr Key='Operation details'}" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="PlanSummary" Style="{StaticResource Muted}" FontSize="12" VerticalAlignment="Center"/>
+                            <Button x:Name="ClearCompletedButton" Grid.Column="1" Click="ClearCompleted" Content="{local:Tr Key='Clear completed'}" FontSize="12" Padding="8,4"/>
+                        </Grid>
+                    </StackPanel>
+                    <ScrollViewer Grid.Row="1" Padding="12,0,12,12">
+                        <StackPanel Spacing="10">
+                            <StackPanel x:Name="PlanCards" Spacing="5"/>
+                            <ContentControl x:Name="TapeSchedule" HorizontalContentAlignment="Stretch" Visibility="Collapsed"/>
+                            <ContentControl x:Name="ItemDetails" HorizontalContentAlignment="Stretch" Visibility="Collapsed"/>
+                            <StackPanel x:Name="CompletedCards" Spacing="5"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="16,10,16,12">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="CapacityTitle" Text="{local:Tr Key='Tape free space'}" FontWeight="SemiBold"/>
+                                <TextBlock Grid.Column="1" x:Name="CapacityTapeLabel" Style="{StaticResource Muted}" FontSize="11" VerticalAlignment="Center"/>
+                            </Grid>
+                            <Grid x:Name="CapacityBlocks" Height="14" ColumnSpacing="2"/>
+                            <TextBlock x:Name="CapacitySummary" Style="{StaticResource Muted}" FontSize="11"/>
+                            <TextBlock x:Name="CapacityHoverText" Style="{StaticResource Muted}" FontSize="11" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+            <Border Grid.Row="4" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="12,6">
+                <Grid><TextBlock x:Name="FileSummary" Style="{StaticResource Muted}"/><TextBlock x:Name="TapeSummary" HorizontalAlignment="Right" Style="{StaticResource Muted}"/></Grid>
+            </Border>
+        </Grid>
+
+        <Canvas x:Name="DragLayer" Grid.Row="1" Canvas.ZIndex="10" IsHitTestVisible="False" Visibility="Collapsed">
+            <Border x:Name="DragMarquee" BorderThickness="1" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                    Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.32" Visibility="Collapsed"/>
+            <Border x:Name="DragTarget" CornerRadius="4" BorderThickness="2" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                    Visibility="Collapsed"/>
+            <Border x:Name="DragBadge" Visibility="Collapsed" Padding="12,8" CornerRadius="6" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" BorderThickness="1">
+                <StackPanel Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8C8;" FontSize="14"/><TextBlock x:Name="DragName" FontWeight="SemiBold" MaxWidth="214" TextTrimming="CharacterEllipsis"/></StackPanel>
+                    <TextBlock x:Name="DragHint" FontSize="12" Style="{StaticResource Muted}" MaxWidth="230" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Canvas>
+
+        <ScrollViewer x:Name="SettingsPage" Grid.Row="1" Visibility="Collapsed" Padding="24,14,24,24" MaxWidth="1020" HorizontalContentAlignment="Stretch" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="SettingGroups" Spacing="14"/>
+        </ScrollViewer>
+
+        <Grid x:Name="LogsPage" Grid.Row="1" Visibility="Collapsed" Margin="24,14,24,18" MaxWidth="960" HorizontalAlignment="Stretch" RowSpacing="12">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Spacing="4"><TextBlock Text="{local:Tr Key='Activity log'}" Style="{StaticResource SubtitleTextBlockStyle}"/><TextBlock Text="{local:Tr Key='Simulated LTFS commands, output and results.'}" Style="{StaticResource Muted}"/></StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <CheckBox x:Name="AutoScroll" Content="{local:Tr Key='Auto-scroll'}" IsChecked="True" MinWidth="0"/>
+                    <Button Content="{local:Tr Key='Open log file'}" Click="PreviewLogFile"/>
+                    <Button Content="{local:Tr Key=Clear}" Click="ClearLogs"/>
+                </StackPanel>
+            </Grid>
+            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="10">
+                <ScrollViewer x:Name="LogScroll"><StackPanel x:Name="LogCards" Spacing="8"/></ScrollViewer>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

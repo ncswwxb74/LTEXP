@@ -13,3 +13,5 @@
 
 /native/headless/out/
 /native/writer/out/
+/native/writer/out-test/
+/native/format/out/

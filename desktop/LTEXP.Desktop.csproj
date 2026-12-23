@@ -14,9 +14,13 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants Condition="'$(UiPreview)' == 'true'">$(DefineConstants);LTEXP_UI_PREVIEW</DefineConstants>
     <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../src/Core/NativeTape.cs" Link="Upstream/NativeTape.cs" />
+    <Compile Include="../src/Core/IActivityLog.cs" Link="Upstream/IActivityLog.cs" />
+    <EmbeddedResource Include="Strings/zh-Hans.json" LogicalName="LTEXP.zh-Hans.json" />
     <ProjectReference Include="../archive/Planning/LTEXP.Archive.Planning.csproj" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.9457" />

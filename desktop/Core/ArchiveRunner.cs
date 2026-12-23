@@ -9,15 +9,21 @@ internal sealed class ArchiveRunner(string appDirectory, TimeSpan? cancellationG
 {
     public string Executable { get; } = Path.Combine(appDirectory, "LTEXP.Archive.exe");
 
-    public async Task<JobExit> RunAsync(JobRequest request, Action<string> output, CancellationToken cancellation)
+    public Task<JobExit> RunAsync(JobRequest request, Action<string> output, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (!File.Exists(Executable))
             throw new FileNotFoundException("Place LTEXP.Archive.exe and its dependencies beside the desktop app.", Executable);
+        return RunExecutableAsync(Executable, request.Arguments, output, cancellation, cancellationGrace);
+    }
 
-        var start = new ProcessStartInfo(Executable)
+    internal static async Task<JobExit> RunExecutableAsync(string executable, IReadOnlyList<string> arguments,
+        Action<string> output, CancellationToken cancellation, TimeSpan? cancellationGrace = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var start = new ProcessStartInfo(executable)
         {
-            WorkingDirectory = appDirectory,
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -27,8 +33,9 @@ internal sealed class ArchiveRunner(string appDirectory, TimeSpan? cancellationG
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        foreach (var argument in request.Arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start LTEXP.Archive.exe.");
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {Path.GetFileName(executable)}.");
+        if (!cancellation.CanBeCanceled) process.StandardInput.Close();
         using var cancelSignal = new CancellationTokenSource();
         using var registration = cancellation.Register(cancelSignal.Cancel);
         var cancelled = Task.Delay(Timeout.InfiniteTimeSpan, cancelSignal.Token);

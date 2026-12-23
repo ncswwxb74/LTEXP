@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using LTEXP.Desktop.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -31,8 +32,7 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _output = Field("Output file");
     private readonly ComboBox _mode = Options("Backup mode", "full", "incremental", "differential");
     private readonly ComboBox _layout = Options("Tape layout", "tar", "loose");
-    private readonly CheckBox _strict = new() { Content = "Strict source comparison" };
-    private readonly List<IndexEntry> _folderTrail = [];
+    private readonly CheckBox _strict = new() { Content = L("Strict source comparison") };
     private TapeIndex? _index;
     private Job? _active;
     private bool _closing;
@@ -42,7 +42,10 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1120, 760));
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        Pages.SelectedItem = FilesNav;
+        RenderFolder();
         AppWindow.Closing += (_, e) =>
         {
             if (_active is null && !_explorerActive) return;
@@ -51,15 +54,33 @@ public sealed partial class MainWindow : Window
             if (_active is { } active) RequestCancellation(active);
             CancelExplorerCopy(null, null);
         };
+        Shell.Loaded += InitializeWindowBounds;
         Shell.Loaded += LoadLibrary;
-        _destination.TextChanged += (_, _) => TargetLabel.Text = string.IsNullOrWhiteSpace(_destination.Text)
-            ? "Restore target · Drop an empty folder here" : $"Restore target · {_destination.Text}";
+        _destination.TextChanged += (_, _) => TargetLabel.Content = string.IsNullOrWhiteSpace(_destination.Text)
+            ? L("ChooseTarget") : System.IO.Path.TrimEndingDirectorySeparator(_destination.Text);
+        ToolTipService.SetToolTip(TargetLabel, L("Drop an empty folder here"));
         Closed += (_, _) => { _logTimer.Stop(); _searchTimer.Stop(); };
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); RenderFolder(); };
         _logTimer.Tick += (_, _) => { if (_active is { } job && job.Drain()) UpdateOutput(job); };
-        JobType.ItemsSource = new[] { "Preview backup plan", "Back up to directories", "Restore from directories", "Read tape info", "Read file from tape", "Restore ranges from tape", "Back up to tape", "Recover a tape manifest", "Verify directory media", "Verify physical tape", "Import completed batches from tape" };
+        JobType.ItemsSource = new[] { "Preview backup plan", "Back up to directories", "Restore from directories", "Read tape info", "Read file from tape", "Restore ranges from tape", "Back up to tape", "Recover a tape manifest", "Verify directory media", "Verify physical tape", "Import completed batches from tape" }.Select(L).ToArray();
         _device.Text = "TAPE0";
         JobType.SelectedIndex = 0;
+    }
+
+    private void InitializeWindowBounds(object sender, RoutedEventArgs args)
+    {
+        Shell.Loaded -= InitializeWindowBounds;
+        if (AppWindow.Presenter is not OverlappedPresenter presenter || presenter.State != OverlappedPresenterState.Restored) return;
+        double scale = Shell.XamlRoot.RasterizationScale;
+        var display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest);
+        var work = display.WorkArea;
+        int width = Math.Min(work.Width, (int)Math.Round(1120 * scale));
+        int height = Math.Min(work.Height, (int)Math.Round(760 * scale));
+        presenter.PreferredMinimumWidth = Math.Min(width, (int)Math.Round(840 * scale));
+        presenter.PreferredMinimumHeight = Math.Min(height, (int)Math.Round(480 * scale));
+        var bounds = new Windows.Graphics.RectInt32(work.X + (work.Width - width) / 2,
+            work.Y + (work.Height - height) / 2, width, height);
+        AppWindow.MoveAndResize(bounds, display);
     }
 
     private async void LoadLibrary(object sender, RoutedEventArgs e)
@@ -76,7 +97,7 @@ public sealed partial class MainWindow : Window
                 catch (Exception error) when (IsIndexError(error)) { failures++; }
             }
             if (Indexes.SelectedItem is null && Indexes.Items.Count > 0) Indexes.SelectedIndex = Indexes.Items.Count - 1;
-            if (failures > 0) Notice(IndexNotice, $"Could not read {failures} saved index snapshot(s).", InfoBarSeverity.Warning);
+            if (failures > 0) Notice(IndexNotice, F("Could not read {0} saved index snapshot(s).", failures), InfoBarSeverity.Warning);
         }
         catch (Exception error) when (IsIndexError(error)) { Notice(IndexNotice, error.Message); }
     }
@@ -85,7 +106,7 @@ public sealed partial class MainWindow : Window
     {
         if (_importing) return;
         _importing = true;
-        if (sender is Button button) button.IsEnabled = false;
+        if (sender is Control button) button.IsEnabled = false;
         try
         {
             var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
@@ -110,7 +131,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             _importing = false;
-            if (sender is Button enabledButton) enabledButton.IsEnabled = true;
+            if (sender is Control enabledButton) enabledButton.IsEnabled = true;
         }
     }
 
@@ -119,7 +140,7 @@ public sealed partial class MainWindow : Window
     private ComboBoxItem AddIndex(string path, TapeIndex index)
     {
         if (_knownIndexes.TryGetValue(path, out var existing)) return existing;
-        var item = new ComboBoxItem { Content = $"{index.Label} · {index.Volume}", Tag = index };
+        var item = new ComboBoxItem { Content = F("{0} · Gen {1}", index.Name, index.Generation), Tag = index };
         _knownIndexes.Add(path, item);
         Indexes.Items.Add(item);
         return item;
@@ -131,61 +152,11 @@ public sealed partial class MainWindow : Window
         _catalogEvidence = null;
         _manifestBrowser = selected as ManifestBrowser;
         _index = _manifestBrowser?.Index ?? selected as TapeIndex;
-        _folderTrail.Clear();
-        if (_index is { } index) _folderTrail.Add(index.Root);
-        Search.Text = "";
-        IndexMeta.Text = _index is { } current ? $"{current.Name}  ·  Generation {current.Generation}  ·  {current.Entries.Count:N0} indexed items  ·  Volume {current.Volume}"
-            : "Import a saved LTFS XML snapshot to browse it offline.";
-        RenderFolder();
+        ResetFolderNavigation();
+        IndexMeta.Text = _index is { } current ? F("{0} · Generation {1} · {2:N0} items · Volume {3}", current.Name, current.Generation, current.Entries.Count, current.Volume)
+            : "";
         if (_manifestBrowser is { } browser) UpdateCatalogSummary(browser);
         _ = RefreshCatalogEvidence();
-    }
-
-    private void SearchChanged(object sender, TextChangedEventArgs e) { _searchTimer.Stop(); _searchTimer.Start(); }
-
-    private void RenderFolder()
-    {
-        _searchTimer.Stop();
-        if (_index is null) return;
-        var query = Search.Text.Trim();
-        var folder = _folderTrail[^1];
-        UpButton.IsEnabled = _folderTrail.Count > 1 || query.Length != 0;
-        CurrentPath.Text = query.Length == 0 ? folder.TapePath : "Search results";
-        Entries.ItemsSource = query.Length == 0 ? folder.Children : _index.Entries.Where(
-            entry => entry.TapePath.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        RefreshSelection();
-    }
-
-    private void GoUp(object sender, RoutedEventArgs e)
-    {
-        if (Search.Text.Length > 0) Search.Text = "";
-        else if (_folderTrail.Count > 1) _folderTrail.RemoveAt(_folderTrail.Count - 1);
-        RenderFolder();
-    }
-
-    private void OpenFolder(object sender, DoubleTappedRoutedEventArgs e) => OpenEntry(e.OriginalSource as DependencyObject);
-
-    private void EntryKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key == VirtualKey.Enter && OpenEntry(e.OriginalSource as DependencyObject)) e.Handled = true;
-    }
-
-    private bool OpenEntry(DependencyObject? source)
-    {
-        while (source is not null and not ListViewItem)
-            source = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(source);
-        if (source is not ListViewItem { Content: IndexEntry { IsFolder: true } entry }) return false;
-        _folderTrail.Clear();
-        var current = _index!.Root;
-        _folderTrail.Add(current);
-        foreach (var name in entry.TapePath[1..].Split('/'))
-        {
-            current = current.Children.First(child => child.Name == name);
-            _folderTrail.Add(current);
-        }
-        Search.Text = "";
-        RenderFolder();
-        return true;
     }
 
     private void EntrySelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshSelection();
@@ -196,24 +167,25 @@ public sealed partial class MainWindow : Window
         RestoreSelection.IsEnabled = count > 0;
         UpdateDragAvailability(count);
         TapeReadSelection.IsEnabled = _manifestBrowser is null && count == 1 && Entries.SelectedItems[0] is IndexEntry { IsFolder: false };
-        IndexSummary.Text = count > 0 ? $"{count:N0} selected" : Entries.Items.Count == 0 ? "No entries to show" : $"{Entries.Items.Count:N0} items";
-        if (count == 1 && Entries.SelectedItems[0] is IndexEntry { Modified.Length: > 0 } entry)
-            IndexSummary.Text += $"  ·  Modified {entry.Modified}";
+        IndexSummary.Text = count > 0 ? F("{0:N0} selected", count) : F("{0:N0} items", Entries.Items.Count);
+        if (count == 1 && Entries.SelectedItems[0] is IndexEntry entry)
+            IndexSummary.Text += "  ·  " + entry.TapePath;
         if (_catalogEvidence is { BackedUp: true } evidence && count == 1 && Entries.SelectedItems[0] is IndexEntry { IsFolder: false, Size: not null } file)
-            IndexSummary.Text += evidence.VerifiedPaths.Contains(file.TapePath[1..]) ? "  ·  已回读校验 (Readback verified)" : "  ·  已备份 (Backed up)";
+            IndexSummary.Text += "  ·  " + L(evidence.VerifiedPaths.Contains(file.TapePath[1..]) ? "Readback verified" : "Backed up");
     }
 
     private void UseRestore(object sender, RoutedEventArgs e)
     {
-        if (_manifestBrowser is { } manifest && !string.Equals(_manifest.Text, manifest.Path, StringComparison.OrdinalIgnoreCase))
+        var manifestPath = _manifestBrowser?.Path ?? "";
+        if (!string.Equals(_manifest.Text, manifestPath, StringComparison.OrdinalIgnoreCase))
         {
-            _manifest.Text = manifest.Path;
+            _manifest.Text = manifestPath;
             _selection.Text = "";
         }
         _selection.Text = string.Join(Environment.NewLine, SelectionLines(_selection).Concat(
             Entries.SelectedItems.OfType<IndexEntry>().Select(entry => entry.TapePath[1..])).Distinct(StringComparer.Ordinal));
         JobType.SelectedIndex = (int)(_useTapeForManifest ? JobKind.TapeRecover : JobKind.Restore);
-        Tabs.SelectedItem = JobsTab;
+        Pages.SelectedItem = JobsNav;
     }
 
     private void UseTapeRead(object sender, RoutedEventArgs e)
@@ -221,6 +193,6 @@ public sealed partial class MainWindow : Window
         if (Entries.SelectedItems.FirstOrDefault() is not IndexEntry { IsFolder: false } file) return;
         _tapePath.Text = file.TapePath;
         JobType.SelectedIndex = (int)JobKind.TapeRead;
-        Tabs.SelectedItem = JobsTab;
+        Pages.SelectedItem = JobsNav;
     }
 }

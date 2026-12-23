@@ -8,15 +8,20 @@ namespace LTEXP.Desktop.Core;
 public sealed record IndexEntry(string Name, string TapePath, bool IsFolder, long? Size,
     string Modified, IReadOnlyList<IndexEntry> Children, ulong? FileUid = null)
 {
+    public override string ToString() => Name;
     public string SizeText => Size is { } bytes ? $"{bytes:N0} B" : "";
+    internal DateTimeOffset? ModifiedUtc => DateTimeOffset.TryParse(Modified, CultureInfo.InvariantCulture,
+        DateTimeStyles.AssumeUniversal, out var date) ? date.ToUniversalTime() : null;
+    public string DisplayModified => ModifiedUtc is { } date ? date.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : Modified;
+    public string DisplayType => IsFolder ? LTEXP.Desktop.Ui.Text("File folder") :
+        Path.GetExtension(Name) is { Length: > 1 } extension ?
+            LTEXP.Desktop.Ui.Format("{0} file", extension[1..].ToUpperInvariant()) : LTEXP.Desktop.Ui.Text("File");
     public string Glyph => IsFolder ? "\uE8B7" : "\uE8A5";
 }
 
 internal sealed record TapeIndex(string Name, string Volume, string Generation, IndexEntry Root,
     IReadOnlyList<IndexEntry> Entries)
 {
-    public string Label => $"{Name} · Gen {Generation}";
-
     // Legacy LTOG snapshots use LTFS element names independently of XML namespaces.
     public static TapeIndex Read(Stream source)
     {
@@ -29,7 +34,7 @@ internal sealed record TapeIndex(string Name, string Volume, string Generation, 
         var root = ReadEntry(tree, "/", 0, entries);
         var volume = Text(index, "volumeuuid").Trim();
         var generation = Text(index, "generationnumber").Trim();
-        return new(string.IsNullOrWhiteSpace(root.Name) ? (volume.Length > 0 ? volume : "Unlabeled volume") : root.Name,
+        return new(string.IsNullOrWhiteSpace(root.Name) ? (volume.Length > 0 ? volume : LTEXP.Desktop.Ui.Text("Unlabeled volume")) : root.Name,
             volume, generation.Length > 0 ? generation : "?", root, entries);
     }
 

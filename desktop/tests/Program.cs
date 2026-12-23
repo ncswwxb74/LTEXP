@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml;
 using LTEXP.Desktop.Core;
+using LTEXP.Archive.Planning;
 
 if (args.Length is < 1 or > 2) throw new ArgumentException("Pass the absolute directory of the built archive fixture.");
 var temporary = Directory.CreateTempSubdirectory("ltexp-desktop-");
@@ -36,6 +37,11 @@ try
 
     var source = Directory.CreateDirectory(Path.Combine(temporary.FullName, "source space")).FullName;
     var history = Path.Combine(temporary.FullName, "history");
+    var common = temporary.FullName;
+    Check(BackupSelectionPaths.FindOverlap(common, ["source space"], history) is null, "History under a shared ancestor is not in the selection");
+    Check(BackupSelectionPaths.FindOverlap(common, ["source space"], Path.Combine(source, "history")) == source, "History inside picked directory is blocked");
+    Check(BackupSelectionPaths.FindOverlap(common, ["history/data.txt"], history) == Path.Combine(history, "data.txt"), "A path inside history cannot be selected");
+    Check(BackupSelectionPaths.FindOverlap(common, [], history) == common && BackupSelectionPaths.FindOverlap(common, [""], history) == common, "Whole root includes nested history");
     var first = Path.Combine(temporary.FullName, "volume one");
     var second = Path.Combine(temporary.FullName, "volume two");
     var destination = Path.Combine(temporary.FullName, "restore");

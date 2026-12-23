@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     {
         _scopePreview = new StackPanel { Spacing = 4 };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var add = new Button { Content = "Select files…" };
+        var add = new Button { Content = L("Select files…") };
         add.Click += async (_, _) =>
         {
             try
@@ -30,7 +30,7 @@ public sealed partial class MainWindow
             }
             catch (Exception error) { Notice(JobNotice, error.Message); }
         };
-        var folder = new Button { Content = "Select folder…" };
+        var folder = new Button { Content = L("Select folder…") };
         folder.Click += async (_, _) =>
         {
             try { if (await PickLocalFolder() is { } selected) SetSourceScopes([selected.Path]); }
@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         {
             var allowed = args.DataView.Contains(StandardDataFormats.StorageItems);
             args.AcceptedOperation = allowed ? DataPackageOperation.Copy : DataPackageOperation.None;
-            if (allowed) args.DragUIOverride.Caption = "Select original paths for backup";
+            if (allowed) args.DragUIOverride.Caption = L("Select original paths for backup");
             args.Handled = true;
         };
         target.Drop += DropBackupSource;
@@ -89,16 +89,16 @@ public sealed partial class MainWindow
         _source.IsReadOnly = _sourceScopes.Count != 0;
         if (_sourceScopes.Count == 0) return;
         _scopePreview.Children.Add(Hint(_sourceScopes.Count == 1 ? "One scoped job will be queued." :
-            $"{_sourceScopes.Count} scoped jobs will be queued, one per filesystem root."));
+            F("{0} scoped jobs will be queued, one per filesystem root.", _sourceScopes.Count)));
         foreach (var scope in _sourceScopes)
         {
             _scopePreview.Children.Add(Hint(scope.Source));
             var items = Field("Selected paths", multiline: true);
             items.IsReadOnly = true;
-            items.Text = scope.Selection.Count == 0 ? "Entire filesystem root" : string.Join(Environment.NewLine, scope.Selection);
+            items.Text = scope.Selection.Count == 0 ? L("Entire filesystem root") : string.Join(Environment.NewLine, scope.Selection);
             _scopePreview.Children.Add(items);
         }
-        var clear = new Button { Content = "Clear scoped selection" };
+        var clear = new Button { Content = L("Clear scoped selection") };
         clear.Click += (_, _) => { _sourceScopes = []; RenderSourceScopes(); };
         _scopePreview.Children.Add(clear);
     }
@@ -106,10 +106,10 @@ public sealed partial class MainWindow
     private IReadOnlyList<JobRequest> BackupRequests(JobKind kind)
     {
         if (_sourceScopes.Count > 1 && kind == JobKind.TapeBackup && !string.IsNullOrWhiteSpace(_batch.Text))
-            throw new ArgumentException("Clear the batch GUID so each source scope can get its own batch.");
+            throw new ArgumentException(L("Clear the batch GUID so each source scope can get its own batch."));
         var scopes = _sourceScopes.Count > 0 ? _sourceScopes : [new SourceScope(_source.Text, [])];
         return scopes.Select(scope => JobRequest.Archive(kind, scope.Source, _history.Text,
-            (string)_mode.SelectedItem, (string)_layout.SelectedItem, _strict.IsChecked == true,
+            (string)((ComboBoxItem)_mode.SelectedItem).Tag, (string)((ComboBoxItem)_layout.SelectedItem).Tag, _strict.IsChecked == true,
             VolumeLines(_volumes), _device.Text, _volumeUuid.Text, _batch.Text, scope.Selection)).ToArray();
     }
 }

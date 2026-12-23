@@ -34,6 +34,7 @@ internal static partial class Program
         if (args.Length != 0) return await FakeHelper(args);
         (string Name, Func<Task> Test)[] tests = [
             (nameof(InfoUsesBoundIndex), InfoUsesBoundIndex),
+            (nameof(InfoExportsIndexedExtents), InfoExportsIndexedExtents),
             (nameof(ReadExportsFullFile), ReadExportsFullFile),
             (nameof(RestorePlansRangesInPhysicalOrder), RestorePlansRangesInPhysicalOrder),
             (nameof(RejectsWrongVolumeOrGeneration), RejectsWrongVolumeOrGeneration),
@@ -66,6 +67,25 @@ internal static partial class Program
         Equal(Volume, report.RootElement.GetProperty("volumeUuid").GetGuid());
         Equal(Generation, report.RootElement.GetProperty("generation").GetUInt64());
         Equal(2, report.RootElement.GetProperty("fileCount").GetInt32());
+        True(fixture.Closed && fixture.Calls.Count == 0);
+    }
+
+    private static async Task InfoExportsIndexedExtents()
+    {
+        using var scratch = new Scratch();
+        var fixture = new Session();
+        string path = scratch.Child("extents.json");
+        using var output = new StringWriter();
+        await Run("tape-info", fixture, output, ["--device", "TAPE0", "--map-out", path]);
+        using var map = JsonDocument.Parse(File.ReadAllBytes(path));
+        var root = map.RootElement;
+        Equal(Volume, root.GetProperty("VolumeUuid").GetGuid());
+        Equal(Generation, root.GetProperty("Generation").GetUInt64());
+        var file = root.GetProperty("Files").EnumerateArray().Single(item => item.GetProperty("Path").GetString() == "/hello world.txt");
+        var extent = file.GetProperty("Extents")[0];
+        Equal(5L, file.GetProperty("Length").GetInt64());
+        Equal("b", extent.GetProperty("Partition").GetString());
+        Equal(0L, extent.GetProperty("FileOffset").GetInt64());
         True(fixture.Closed && fixture.Calls.Count == 0);
     }
 
@@ -148,7 +168,7 @@ internal static partial class Program
         Equal(0, Directory.GetFiles(Path.GetDirectoryName(path)!).Length);
     }
 
-    private static Arguments Args(string[] args) => new(args, ["--device", "--path", "--output", "--ranges", "--destination"]);
+    private static Arguments Args(string[] args) => new(args, ["--device", "--path", "--output", "--ranges", "--destination", "--map-out"]);
     private static Task Run(string command, Session fixture, TextWriter output, string[] args, CancellationToken token = default)
         => TapeJob.Run(command, Args(args), (device, _) =>
         {

@@ -28,7 +28,18 @@ try {
     $whole = Join-Path $work whole
     Run-Cli restore --manifest $manifest --destination $whole --volume-dir $first --volume-dir $next
     if (!(Test-Path -LiteralPath (Join-Path $whole $empty.Name) -PathType Container) -or [IO.File]::ReadAllText((Join-Path $whole another.txt)) -ne 'unchanged') {throw 'Whole tree restore mismatch'}
-    Write-Host 'PASS: full PAX to incremental loose, historical volume references, fresh catalog, subset and whole restore.'
+    $nestedHistory = Join-Path $source 'history'
+    $selectedVolume = Join-Path $work 'selected-volume'
+    Run-Cli backup --source $source --select 'photo.txt' --history $nestedHistory --mode full --layout tar --volume-dir $selectedVolume
+    $selectedManifest = (Get-ChildItem (Join-Path $selectedVolume LTEXP) -Recurse -Filter manifest.json).FullName
+    $selectedOut = Join-Path $work 'selected-restore'
+    Run-Cli restore --manifest $selectedManifest --destination $selectedOut --volume-dir $selectedVolume
+    if ([IO.File]::ReadAllText((Join-Path $selectedOut 'photo.txt')) -ne 'version 2' -or @(Get-ChildItem -LiteralPath $selectedOut -Force).Count -ne 1) {
+        throw 'Partial backup under a shared ancestor selected unrequested entries'
+    }
+    $rejection = & $DotNet $cli plan --source $source --history $nestedHistory --mode full --layout tar 2>&1
+    if ($LASTEXITCODE -eq 0 -or ($rejection -join ' ') -notmatch 'overlaps selected source') { throw 'Whole-source history overlap was not rejected' }
+    Write-Host 'PASS: full PAX to incremental loose, historical volume references, fresh catalog, subset and whole restore, and history overlap.'
 } finally {
     $resolved = (Resolve-Path -LiteralPath $work.FullName).Path
     if ($resolved -eq $volumeFixture -and (Split-Path $resolved -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\')) {Remove-Item -Force -Recurse -LiteralPath $resolved}

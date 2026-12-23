@@ -15,7 +15,7 @@ internal static class Program
       tape-import --device TAPE0 --history DIR [--batch GUID]
       tape-recover --manifest FILE --history DIR --device TAPE0 --destination DIR [--select relative/path ...]
       tape-restore --device TAPE0 --ranges FILE --destination DIR
-      tape-info --device TAPE0
+      tape-info --device TAPE0 [--map-out FILE]
       tape-read --device TAPE0 --path /file --output FILE
     Directory-backed volumes use a dedicated folder per volume. Use a fresh restore destination.
     """;
@@ -55,7 +55,7 @@ internal static class Program
                 "tape-recover" => ["--manifest", "--history", "--device", "--destination", "--select"],
                 "tape-backup" => ["--source", "--history", "--mode", "--layout", "--device", "--volume-uuid", "--batch", "--strict", "--select"],
                 "tape-restore" => ["--device", "--ranges", "--destination"],
-                "tape-info" => ["--device"], "tape-read" => ["--device", "--path", "--output"],
+                "tape-info" => ["--device", "--map-out"], "tape-read" => ["--device", "--path", "--output"],
                 _ => throw new ArgumentException("Unknown command. Use --help.") };
             var options = new Arguments(args.Skip(1), allowed);
             switch (args[0])
@@ -73,6 +73,12 @@ internal static class Program
             return 0;
         }
         catch (OperationCanceledException) { Console.Error.WriteLine("Cancelled."); return 130; }
-        catch (Exception e) { Console.Error.WriteLine(e.Message); return 1; }
+        catch (Exception e)
+        {
+            if (e.Data["TapeHelperStderr"] is string diagnostics && diagnostics.Length > 0)
+                Console.Error.WriteLine(diagnostics);
+            Console.Error.WriteLine(e.Message);
+            return 1;
+        }
     }
 }

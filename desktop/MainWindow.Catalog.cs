@@ -30,7 +30,7 @@ public sealed partial class MainWindow
                 items.Add(new ManifestBrowser(path));
             return items;
         });
-        if (result.Count == 0 && select) Notice(IndexNotice, "The history folder has no matching completed backups.", InfoBarSeverity.Informational);
+        if (result.Count == 0 && select) Notice(IndexNotice, L("The history folder has no matching completed backups."), InfoBarSeverity.Informational);
         foreach (var manifest in result) AddManifest(manifest);
         if (select && result.LastOrDefault() is { } last) Indexes.SelectedItem = AddManifest(last);
     }
@@ -38,7 +38,7 @@ public sealed partial class MainWindow
     private ComboBoxItem AddManifest(ManifestBrowser manifest)
     {
         if (_knownIndexes.TryGetValue(manifest.Path, out var item)) return item;
-        item = new ComboBoxItem { Content = $"Backup · {manifest.Manifest.BatchId}", Tag = manifest };
+        item = new ComboBoxItem { Content = F("Backup · {0}", manifest.Manifest.BatchId), Tag = manifest };
         Indexes.Items.Add(item);
         _knownIndexes.Add(manifest.Path, item);
         return item;
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
                 _restoreHistory.Text = history;
                 _useTapeForManifest = true;
                 await LoadHistory(history, select: true, Guid.TryParse(request.Option("--batch"), out var importedId) ? importedId : null);
-                Tabs.SelectedIndex = 0;
+                Pages.SelectedItem = FilesNav;
             }
             else if (history is not null && request.Kind is JobKind.Backup or JobKind.TapeBackup)
                 await LoadHistory(history, select: false, Guid.TryParse(request.Option("--batch"), out var id) ? id : null);
@@ -62,7 +62,7 @@ public sealed partial class MainWindow
                 _restoreHistory.Text = history;
             await RefreshCatalogEvidence();
         }
-        catch (Exception error) { Notice(JobNotice, $"Could not refresh the offline library. {error.Message}", InfoBarSeverity.Warning); }
+        catch (Exception error) { Notice(JobNotice, F("Could not refresh the offline library. {0}", error.Message), InfoBarSeverity.Warning); }
     }
 
     private async Task RefreshCatalogEvidence()
@@ -80,20 +80,20 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
-            if (version == _evidenceVersion) Notice(IndexNotice, $"Could not read backup evidence. {error.Message}", InfoBarSeverity.Warning);
+            if (version == _evidenceVersion) Notice(IndexNotice, F("Could not read backup evidence. {0}", error.Message), InfoBarSeverity.Warning);
         }
     }
 
     private void UpdateCatalogSummary(ManifestBrowser browser)
     {
-        string summary = $"Batch {browser.Manifest.BatchId}";
+        string summary = F("Batch {0}", browser.Manifest.BatchId);
         if (_catalogEvidence is { BackedUp: true } evidence)
         {
-            summary += "  ·  已备份 (Backed up)";
+            summary += "  ·  " + L("Backed up");
             if (evidence.FileCount > 0)
-                summary += $"  ·  已回读校验 (Readback verified) {evidence.VerifiedPaths.Count:N0}/{evidence.FileCount:N0} files";
+                summary += "  ·  " + F("{0:N0}/{1:N0} files readback verified", evidence.VerifiedPaths.Count, evidence.FileCount);
         }
-        else summary += "  ·  Completion receipt required for backup status";
+        else summary += "  ·  " + L("Completion receipt required for backup status");
         IndexMeta.Text = summary;
     }
 }

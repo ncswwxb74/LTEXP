@@ -70,9 +70,9 @@ public sealed partial class MainWindow
         var dialog = new ContentDialog
         {
             XamlRoot = Shell.XamlRoot,
-            Title = "Restore media",
-            PrimaryButtonText = "Save",
-            CloseButtonText = "Cancel",
+            Title = L("Restore media"),
+            PrimaryButtonText = L("Save"),
+            CloseButtonText = L("Cancel"),
             Content = content
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
@@ -116,23 +116,23 @@ public sealed partial class MainWindow
         string? firstError = null;
         try
         {
-            if (_active is not null) throw new InvalidOperationException("Wait for the active archive job before copying to Explorer.");
+            if (_active is not null) throw new InvalidOperationException(L("Wait for the active archive job before copying to Explorer."));
             var entries = manifest?.SelectForExplorer(paths) ?? ExplorerSelection.FromIndex(index, paths);
             bool hasFiles = entries.Any(entry => !entry.IsDirectory && entry.Size > 0);
             var tapeIdentity = manifest is null && hasFiles ? ExplorerSelection.TapeIdentity(index) : default;
             bool recoverFromTape = manifest is not null && _useTapeForManifest;
             long fileLimit = recoverFromTape ? ExplorerCacheLimit / 2 : ExplorerCacheLimit;
             if (entries.FirstOrDefault(entry => entry.StagedBytes > fileLimit) is { } oversized)
-                throw new InvalidOperationException($"{oversized.ShellName} requires more than the available Explorer staging budget. Use the restore target for this file.");
+                throw new InvalidOperationException(F("{0} requires more than the available Explorer staging budget. Use the restore target for this file.", oversized.ShellName));
             var volumes = VolumeLines(_volumes);
             var history = _restoreHistory.Text;
             var device = _device.Text;
             if (hasFiles && manifest is not null && !recoverFromTape && volumes.Length == 0)
-                throw new ArgumentException("Add the directory-backed volumes under Restore media.");
+                throw new ArgumentException(L("Add the directory-backed volumes under Restore media."));
             if (hasFiles && recoverFromTape && string.IsNullOrWhiteSpace(history))
-                throw new ArgumentException("Choose the tape backup history directory under Restore media.");
+                throw new ArgumentException(L("Choose the tape backup history directory under Restore media."));
             if (hasFiles && !File.Exists(_runner.Executable))
-                throw new FileNotFoundException("Place LTEXP.Archive.exe beside LTEXP.exe to copy archived files.");
+                throw new FileNotFoundException(L("Place LTEXP.Archive.exe beside LTEXP.exe to copy archived files."));
 
             _explorerActive = true;
             using var cancellation = new CancellationTokenSource();
@@ -164,12 +164,12 @@ public sealed partial class MainWindow
                     }, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                     if (exit.Code != 0)
-                        throw new IOException($"Restore failed for {entry.ManifestPath} (exit {exit.Code}). {string.Join(" ", log)}");
+                        throw new IOException(F("Restore failed for {0} (exit {1}). {2}", entry.ManifestPath, exit.Code, string.Join(" ", log)));
                     string? pending = log.Select(line => TapeProgress.TryGetPending(line, out var volume) ? volume : null)
                         .FirstOrDefault(volume => volume is not null);
                     if (!recoverFromTape || pending is null) return;
                     if (!await PromptForTape(entry.ShellName, pending, token).ConfigureAwait(false))
-                        throw new OperationCanceledException("Explorer tape restore was canceled.");
+                        throw new OperationCanceledException(L("Explorer tape restore was canceled."));
                 }
             }, stagingCopies: recoverFromTape ? 2 : 1);
             _shellCache = cache;
@@ -179,10 +179,10 @@ public sealed partial class MainWindow
             var (status, effect) = OleDrag.Run(data);
             var result = await data.CompleteDrag(status, effect).WaitAsync(cancellation.Token);
             if (Volatile.Read(ref firstError) is { } message) Notice(IndexNotice, message);
-            else if (result.Status < 0) Notice(IndexNotice, $"Explorer copy failed (0x{result.Status:X8}).");
-            else if ((result.Effect & OleDrag.Copy) != 0) Notice(IndexNotice, "Explorer copy finished.", InfoBarSeverity.Success);
+            else if (result.Status < 0) Notice(IndexNotice, F("Explorer copy failed (0x{0:X8}).", result.Status));
+            else if ((result.Effect & OleDrag.Copy) != 0) Notice(IndexNotice, L("Explorer copy finished."), InfoBarSeverity.Success);
         }
-        catch (OperationCanceledException) { Notice(IndexNotice, "Explorer copy canceled.", InfoBarSeverity.Informational); }
+        catch (OperationCanceledException) { Notice(IndexNotice, L("Explorer copy canceled."), InfoBarSeverity.Informational); }
         catch (Exception error) { Notice(IndexNotice, error.Message); }
         finally
         {
@@ -204,9 +204,9 @@ public sealed partial class MainWindow
             if (token.IsCancellationRequested) { result.TrySetCanceled(token); return; }
             var dialog = new ContentDialog
             {
-                XamlRoot = Shell.XamlRoot, Title = "Insert the requested tape",
-                Content = Hint($"{file}{Environment.NewLine}Volume UUID {volume}"),
-                PrimaryButtonText = "Continue", CloseButtonText = "Cancel"
+                XamlRoot = Shell.XamlRoot, Title = L("Insert the requested tape"),
+                Content = Hint(file + Environment.NewLine + F("Volume UUID {0}", volume)),
+                PrimaryButtonText = L("Continue"), CloseButtonText = L("Cancel")
             };
             using var registration = token.Register(() => DispatcherQueue.TryEnqueue(dialog.Hide));
             try
@@ -234,7 +234,7 @@ public sealed partial class MainWindow
         if (string.IsNullOrWhiteSpace(manifest))
         {
             e.Cancel = true;
-            Notice(IndexNotice, "Open a backup manifest or choose one in the restore form.");
+            Notice(IndexNotice, L("Open a backup manifest or choose one in the restore form."));
             return;
         }
         var token = Guid.NewGuid().ToString("N");
@@ -252,12 +252,12 @@ public sealed partial class MainWindow
         if (_restoreDrag is not null && e.DataView.Contains(LocalRestoreFormat) && Directory.Exists(_destination.Text))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Queue restore here";
+            e.DragUIOverride.Caption = L("Queue restore here");
         }
         else if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Set restore destination";
+            e.DragUIOverride.Caption = L("Set restore destination");
         }
         e.Handled = true;
     }
@@ -274,18 +274,18 @@ public sealed partial class MainWindow
             {
                 var destination = _destination.Text;
                 if (!Directory.Exists(destination) || Directory.EnumerateFileSystemEntries(destination).Any())
-                    throw new ArgumentException("Choose an existing, empty restore target.");
+                    throw new ArgumentException(L("Choose an existing, empty restore target."));
                 var request = _useTapeForManifest
                     ? JobRequest.TapeRecover(selection.Manifest, _restoreHistory.Text, _device.Text, destination, selection.Paths)
                     : JobRequest.Restore(selection.Manifest, destination, VolumeLines(_volumes), selection.Paths, _restoreHistory.Text);
                 Enqueue(request);
-                Notice(IndexNotice, $"Restore queued to {destination}", InfoBarSeverity.Success);
+                Notice(IndexNotice, F("Restore queued to {0}", destination), InfoBarSeverity.Success);
                 return;
             }
             if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
             var items = await e.DataView.GetStorageItemsAsync();
             if (items.Count != 1 || items[0] is not StorageFolder folder)
-                throw new ArgumentException("Drop one folder to set the restore target.");
+                throw new ArgumentException(L("Drop one folder to set the restore target."));
             SetLibraryTarget(folder.Path);
         }
         catch (Exception error) { e.AcceptedOperation = DataPackageOperation.None; Notice(IndexNotice, error.Message); }
@@ -305,7 +305,7 @@ public sealed partial class MainWindow
     private void SetLibraryTarget(string path)
     {
         if (!Directory.Exists(path) || Directory.EnumerateFileSystemEntries(path).Any())
-            throw new ArgumentException("Choose an existing, empty restore target.");
+            throw new ArgumentException(L("Choose an existing, empty restore target."));
         _destination.Text = path;
     }
 

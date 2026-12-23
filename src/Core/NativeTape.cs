@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
@@ -174,12 +175,16 @@ public static class NativeTape
 
     private static void Prepare(string device, uint op)
     {
-        using var h = Open(device);
+        using var h = CreateFile($@"\\.\{device}", GENERIC_READ | GENERIC_WRITE,
+            0, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
         if (h.IsInvalid)
-            throw new IOException($@"Cannot open \\.\{device} (is it in use by a mount?)");
+        {
+            int error = Marshal.GetLastWin32Error();
+            throw new IOException($@"Cannot open \\.\{device} exclusively (Win32 {error}): {new Win32Exception(error).Message}");
+        }
         uint err = PrepareTape(h, op, false);
         if (err != 0)
-            throw new IOException($"PrepareTape failed (win32 error {err})");
+            throw new IOException($"PrepareTape failed (Win32 {err}): {new Win32Exception((int)err).Message}");
     }
 
     // ---------------------------------------------------------------- MAM

@@ -16,7 +16,6 @@ internal sealed record BackupSettings(Guid BatchId, string Source, string Catalo
     {
         string source = SafePaths.Full(args.Required("--source"));
         string catalog = SafePaths.Full(args.Required("--history"));
-        SafePaths.Separate(source, catalog);
         SafePaths.NoLinks(catalog);
         var mode = args.Required("--mode") switch
         {
@@ -36,6 +35,8 @@ internal sealed record BackupSettings(Guid BatchId, string Source, string Catalo
         var comparison = args.Optional("--strict") is null ? ComparisonMode.Quick : ComparisonMode.Strict;
         var selections = args.Many("--select");
         var scope = BackupScope.Create(source.ToUpperInvariant(), selections.Length == 0 ? [""] : selections);
+        if (BackupSelectionPaths.FindOverlap(source, scope.Selection, catalog) is { } conflict)
+            throw new IOException($"Backup history '{catalog}' overlaps selected source '{conflict}'. Choose a history folder outside the selection.");
         return new(batch, source, catalog, mode, layout, comparison, mediaKind, scope.Selection);
     }
 }

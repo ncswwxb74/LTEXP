@@ -84,11 +84,11 @@ public sealed partial class MainWindow
         JobFields.Children.Add(WithPicker(_volumes, "Add folder…", () => PickFolder(_volumes, append: true)));
     }
 
-    private static TextBlock Hint(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Hint(string text) => new() { Text = L(text), TextWrapping = TextWrapping.Wrap };
 
     private static TextBox Field(string header, bool multiline = false) => new()
     {
-        Header = header,
+        Header = L(header),
         AcceptsReturn = multiline,
         MinHeight = multiline ? 80 : 0,
         MaxHeight = multiline ? 140 : double.PositiveInfinity,
@@ -97,7 +97,7 @@ public sealed partial class MainWindow
 
     private static ComboBox Options(string header, params string[] choices) => new()
     {
-        Header = header, ItemsSource = choices, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch
+        Header = L(header), ItemsSource = choices.Select(choice => new ComboBoxItem { Content = L(choice), Tag = choice }).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch
     };
 
     private Grid WithPicker(TextBox field, string label, Func<Task> pick)
@@ -107,7 +107,7 @@ public sealed partial class MainWindow
         var layout = new Grid { ColumnSpacing = 8 };
         layout.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
         layout.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        var button = new Button { Content = label, VerticalAlignment = VerticalAlignment.Bottom };
+        var button = new Button { Content = L(label), VerticalAlignment = VerticalAlignment.Bottom };
         button.Click += async (_, _) =>
         {
             try { await pick(); }
@@ -148,7 +148,7 @@ public sealed partial class MainWindow
         var leaf = _tapePath.Text.Split('/').Last();
         var extension = Path.GetExtension(leaf);
         if (extension.Length == 0) extension = ".";
-        picker.FileTypeChoices.Add("Tape file", new List<string> { extension });
+        picker.FileTypeChoices.Add(L("Tape file"), new List<string> { extension });
         picker.SuggestedFileName = leaf.Length == 0 ? "tape-file" : leaf;
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         if (await picker.PickSaveFileAsync() is { } file) _output.Text = file.Path;
@@ -178,7 +178,7 @@ public sealed partial class MainWindow
                 JobKind.TapeImport => JobRequest.TapeImport(_device.Text, _restoreHistory.Text, _batch.Text),
                 JobKind.TapeInfo => JobRequest.TapeInfo(_device.Text),
                 JobKind.TapeRead => JobRequest.TapeRead(_device.Text, _tapePath.Text, _output.Text),
-                _ => throw new ArgumentException("Select an operation.")
+                _ => throw new ArgumentException(L("Select an operation."))
             };
             Enqueue(request);
         }
@@ -216,7 +216,7 @@ public sealed partial class MainWindow
             job.Cancellation = cancellation;
             SetState(job, "Running");
             job.Write($"[desktop] {_runner.Executable}");
-            job.Write("[desktop] Arguments: " + string.Join(" ", job.Request.Arguments.Select(arg => System.Text.Json.JsonSerializer.Serialize(arg))));
+            job.Write(F("[desktop] Arguments: {0}", string.Join(" ", job.Request.Arguments.Select(arg => System.Text.Json.JsonSerializer.Serialize(arg)))));
             _logTimer.Start();
             try
             {
@@ -233,7 +233,7 @@ public sealed partial class MainWindow
                     if (job.Request.Kind == JobKind.TapeBackup && TapeProgress.NeedsNextBackupVolume(line, job.Request.Option("--batch")))
                         Interlocked.Exchange(ref nextBackupVolume, 1);
                 }, cancellation.Token));
-                job.Write($"[desktop] Exit code {exit.Code}.");
+                job.Write(F("[desktop] Exit code {0}.", exit.Code));
                 if (exit.Code == 0 && !exit.CancellationRequested && job.Request.Kind == JobKind.TapeVerify)
                 {
                     if (job.UnverifiedVolumes is null) job.UnverifiedVolumes = unverifiedVolumes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -245,15 +245,15 @@ public sealed partial class MainWindow
                     (nextBackupVolume != 0 || (exit.Code == 0 && pending is not null));
                 if (awaiting)
                 {
-                    if (pending is not null) job.Write($"[desktop] Insert a required volume and select Resume. Volume UUID {pending}");
-                    SetState(job, "Awaiting volume", nextBackupVolume != 0 ? "Insert the next cartridge" : pending);
+                    if (pending is not null) job.Write(F("[desktop] Insert a required volume and select Resume. Volume UUID {0}", pending));
+                    SetState(job, "Awaiting volume", nextBackupVolume != 0 ? L("Insert the next cartridge") : pending);
                 }
                 else if (exit.Forced) SetState(job, "Force-stopped");
                 else if (exit.CancellationRequested) SetState(job, "Canceled");
-                else if (exit.Code != 0) SetState(job, $"Failed ({exit.Code})");
+                else if (exit.Code != 0) SetState(job, "Failed", F("Failed ({0})", exit.Code));
                 else
                 {
-                    SetState(job, job.Request.Kind is JobKind.Backup or JobKind.TapeBackup ? "已备份 · Backed up" : "Succeeded");
+                    SetState(job, job.Request.Kind is JobKind.Backup or JobKind.TapeBackup ? "Backed up" : "Succeeded");
                     if (job.Request.Kind != JobKind.TapeVerify) _ = RefreshFromJob(job.Request);
                 }
             }
@@ -290,14 +290,16 @@ public sealed partial class MainWindow
     private void RefreshJobActions()
     {
         CancelJobButton.IsEnabled = SelectedJob?.State is "Queued" or "Running" or "Awaiting volume";
-        RetryJobButton.Content = SelectedJob?.State == "Awaiting volume" ? "Resume" : "Queue again";
+        RetryJobButton.Content = SelectedJob?.State == "Awaiting volume" ? L("Resume") : L("Queue again");
         RetryJobButton.IsEnabled = SelectedJob is { } job && job.State is not ("Queued" or "Running" or "Canceling");
     }
 
     private void SetState(Job job, string state, string? detail = null)
     {
         job.State = state;
-        var label = $"{state}  ·  {job.Request.Title}";
+        var source = job.Request.Title.Split(" · ", 2, StringSplitOptions.None);
+        var title = source.Length == 2 ? $"{L(source[0])}  ·  {source[1]}" : L(source[0]);
+        var label = $"{L(state)}  ·  {title}";
         if (detail is not null) label += $"  ·  {detail}";
         job.Item.Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTipService.SetToolTip(job.Item, label);
@@ -328,13 +330,13 @@ public sealed partial class MainWindow
                 var nextVolume = Field("Next tape volume UUID");
                 var dialog = new ContentDialog
                 {
-                    XamlRoot = Shell.XamlRoot, Title = "Resume tape backup", Content = nextVolume,
-                    PrimaryButtonText = "Resume", CloseButtonText = "Cancel"
+                    XamlRoot = Shell.XamlRoot, Title = L("Resume tape backup"), Content = nextVolume,
+                    PrimaryButtonText = L("Resume"), CloseButtonText = L("Cancel")
                 };
                 if (await dialog.ShowAsync() != ContentDialogResult.Primary || job.State != "Awaiting volume") return;
                 var updated = job.Request.ResumeTapeBackup(nextVolume.Text);
                 if (updated.Option("--volume-uuid") == job.Request.Option("--volume-uuid"))
-                    throw new ArgumentException("Insert the next cartridge and enter its UUID.");
+                    throw new ArgumentException(L("Insert the next cartridge and enter its UUID."));
                 job.Request = updated;
             }
             SetState(job, "Queued");

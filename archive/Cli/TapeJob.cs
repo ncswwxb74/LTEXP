@@ -25,10 +25,12 @@ internal static class TapeJob
         string device = NormalizeDevice(args.Required("--device"));
         RangeDocument? ranges = null;
         string? readPath = null;
+        string? mapPath = null;
         string? destination = null;
         switch (command)
         {
             case "tape-info":
+                if (args.Optional("--map-out") is { } outputPath) mapPath = StandaloneDestination(outputPath);
                 break;
             case "tape-read":
                 readPath = args.Required("--path");
@@ -55,6 +57,18 @@ internal static class TapeJob
                 throw new InvalidDataException("Helper session and index volume identity differ.");
             if (command == "tape-info")
             {
+                if (mapPath is not null)
+                {
+                    await using var mapOutput = new FileStream(mapPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    await JsonSerializer.SerializeAsync(mapOutput, new
+                    {
+                        VolumeUuid = index.Version.VolumeUuid,
+                        Generation = index.Version.Generation,
+                        BlockSize = index.BlockSize,
+                        Files = index.Files.Values.Where(file => !file.IsSymbolicLink && file.Extents.Count > 0)
+                            .Select(file => new { file.Path, file.Length, file.Extents })
+                    }, cancellationToken: token).ConfigureAwait(false);
+                }
                 report = new
                 {
                     device,
@@ -121,7 +135,7 @@ internal static class TapeJob
         string executable = Path.GetFullPath(string.IsNullOrWhiteSpace(configured)
             ? Path.Combine(AppContext.BaseDirectory, "headless", "ltexp-headless.exe") : configured);
         if (!File.Exists(executable))
-            throw new FileNotFoundException($"Native tape helper not found. Set {HelperEnvironmentVariable} to the built helper executable.", executable);
+            throw new FileNotFoundException($"Native tape helper not found at '{executable}'. Deploy the headless runtime or set {HelperEnvironmentVariable}.", executable);
         return await NativeTapeSession.OpenAsync(executable, @"\\.\" + NormalizeDevice(device), token).ConfigureAwait(false);
     }
 
